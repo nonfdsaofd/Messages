@@ -21,17 +21,26 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Foss Debug & Release APKs
-        run: ./gradlew assembleFossDebug assembleFossRelease -Pksp.incremental=false --no-build-cache --no-daemon
+      - name: Decode Release Keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "${{ github.workspace }}/release.jks"
 
-      - name: Upload Debug APK
+      - name: Build Signed Foss Release APK
+        env:
+          SIGNING_STORE_FILE: ${{ github.workspace }}/release.jks
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew assembleFossRelease -Pksp.incremental=false --no-build-cache --no-daemon
+
+      - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: fossify-messages-ai-debug-apk
-          path: app/build/outputs/apk/foss/debug/*.apk
-
-      - name: Upload Release APK (unsigned)
-        uses: actions/upload-artifact@v4
-        with:
-          name: fossify-messages-ai-release-unsigned-apk
+          name: fossify-messages-ai-release-signed-apk
           path: app/build/outputs/apk/foss/release/*.apk
+
+      - name: Clean up Keystore
+        if: always()
+        run: rm -f "${{ github.workspace }}/release.jks"
