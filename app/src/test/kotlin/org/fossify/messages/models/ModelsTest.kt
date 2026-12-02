@@ -1,7 +1,6 @@
 package org.fossify.messages.models
 
 import android.provider.Telephony.Sms
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,7 +32,17 @@ class ModelsTest {
 
     @Test
     fun conversation_areContentsTheSame() {
-        val c1 = Conversation(1L, "hello", 100, true, "Alice", "", false, "123", false, 0)
+        val c1 = Conversation(
+            threadId = 1L,
+            snippet = "hello",
+            date = 100,
+            read = true,
+            title = "Alice",
+            photoUri = "",
+            isGroupConversation = false,
+            phoneNumber = "123",
+            isArchived = false
+        )
         val c2 = c1.copy()
         val c3 = c1.copy(snippet = "changed")
         assertTrue(Conversation.areContentsTheSame(c1, c2))
