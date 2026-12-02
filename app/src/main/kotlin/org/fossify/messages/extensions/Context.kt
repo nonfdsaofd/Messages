@@ -352,7 +352,12 @@ fun Context.getConversations(
     threadId: Long? = null,
     privateContacts: ArrayList<SimpleContact> = ArrayList(),
 ): ArrayList<Conversation> {
-    val archiveAvailable = config.isArchiveAvailable
+    val systemArchiveSupported = config.isSystemArchiveSupported
+    val localArchivedIds = if (!systemArchiveSupported) {
+        conversationsDB.getAllArchived().map { it.threadId }.toHashSet()
+    } else {
+        emptySet()
+    }
 
     val uri = "${Threads.CONTENT_URI}?simple=true".toUri()
     val projection = mutableListOf(
@@ -363,7 +368,7 @@ fun Context.getConversations(
         Threads.RECIPIENT_IDS,
     )
 
-    if (archiveAvailable) {
+    if (systemArchiveSupported) {
         projection += Threads.ARCHIVED
     }
 
@@ -427,7 +432,7 @@ fun Context.getConversations(
             val isGroupConversation = phoneNumbers.size > 1
             val read = cursor.getIntValue(Threads.READ) == 1
             val archived =
-                if (archiveAvailable) cursor.getIntValue(Threads.ARCHIVED) == 1 else false
+                if (systemArchiveSupported) cursor.getIntValue(Threads.ARCHIVED) == 1 else localArchivedIds.contains(id)
             val unreadCount = if (!read) unreadMap[id] ?: 0 else 0
             val conversation = Conversation(
                 threadId = id,
@@ -446,9 +451,9 @@ fun Context.getConversations(
     } catch (sqliteException: SQLiteException) {
         if (
             sqliteException.message?.contains("no such column: archived") == true
-            && archiveAvailable
+            && systemArchiveSupported
         ) {
-            config.isArchiveAvailable = false
+            config.isSystemArchiveSupported = false
             return getConversations(threadId, privateContacts)
         } else {
             showErrorToast(sqliteException)
@@ -947,23 +952,21 @@ fun Context.restoreMessageFromRecycleBin(id: Long) {
 }
 
 fun Context.updateConversationArchivedStatus(threadId: Long, archived: Boolean) {
-    val uri = Threads.CONTENT_URI
-    val values = ContentValues().apply {
-        put(Threads.ARCHIVED, archived)
-    }
-    val selection = "${Threads._ID} = ?"
-    val selectionArgs = arrayOf(threadId.toString())
-    try {
-        contentResolver.update(uri, values, selection, selectionArgs)
-    } catch (sqliteException: SQLiteException) {
-        if (
-            sqliteException.message?.contains("no such column: archived") == true
-            && config.isArchiveAvailable
-        ) {
-            config.isArchiveAvailable = false
-            return
-        } else {
-            throw sqliteException
+    if (config.isSystemArchiveSupported) {
+        val uri = Threads.CONTENT_URI
+        val values = ContentValues().apply {
+            put(Threads.ARCHIVED, archived)
+        }
+        val selection = "${Threads._ID} = ?"
+        val selectionArgs = arrayOf(threadId.toString())
+        try {
+            contentResolver.update(uri, values, selection, selectionArgs)
+        } catch (sqliteException: SQLiteException) {
+            if (sqliteException.message?.contains("no such column: archived") == true) {
+                config.isSystemArchiveSupported = false
+            } else {
+                throw sqliteException
+            }
         }
     }
     if (archived) {
