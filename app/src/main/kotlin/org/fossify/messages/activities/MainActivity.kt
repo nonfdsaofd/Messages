@@ -8,9 +8,13 @@ import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Telephony
 import android.text.TextUtils
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.dialogs.PermissionRequiredDialog
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.appLaunched
@@ -62,7 +66,9 @@ import org.fossify.messages.extensions.conversationsDB
 import org.fossify.messages.extensions.getConversations
 import org.fossify.messages.extensions.getMessages
 import org.fossify.messages.extensions.insertOrUpdateConversation
+import org.fossify.messages.extensions.SystemSmsSearchRow
 import org.fossify.messages.extensions.messagesDB
+import org.fossify.messages.extensions.searchSystemSmsPage
 import org.fossify.messages.helpers.SEARCHED_MESSAGE_ID
 import org.fossify.messages.helpers.THREAD_ID
 import org.fossify.messages.helpers.THREAD_TITLE
@@ -83,6 +89,13 @@ class MainActivity : SimpleActivity() {
     private var storedFontSize = 0
     private var lastSearchedText = ""
     private var bus: EventBus? = null
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private var searchRunnable: Runnable? = null
+    private var searchHasMore = false
+    private var isSearchLoading = false
+    private var searchCursorDateMs: Long? = null
+    private var searchCursorId: Long? = null
+    private var searchConversationMap: Map<Long, Conversation> = emptyMap()
 
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
@@ -174,6 +187,18 @@ class MainActivity : SimpleActivity() {
             }
             searchTextChanged(text)
         }
+
+        binding.searchResultsList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (dy <= 0 || isSearchLoading || !searchHasMore || lastSearchedText.length < 2) return
+                val lm = recyclerView.layoutManager as? LinearLayoutManager ?: return
+                val total = lm.itemCount
+                val lastVisible = lm.findLastVisibleItemPosition()
+                if (total > 0 && lastVisible >= total - 10) {
+                    loadMoreSearchResults(lastSearchedText)
+                }
+            }
+        })
 
         binding.mainMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
@@ -524,27 +549,82 @@ class MainActivity : SimpleActivity() {
         }
 
         lastSearchedText = text
+        searchRunnable?.let { searchHandler.removeCallbacks(it) }
+        searchHasMore = false
+        isSearchLoading = false
+        searchCursorDateMs = null
+        searchCursorId = null
+
         binding.searchPlaceholder2.beGoneIf(text.length >= 2)
         if (text.length >= 2) {
-            ensureBackgroundThread {
-                val searchQuery = "%$text%"
-                val messages = messagesDB.getMessagesWithText(searchQuery)
-                val conversations = conversationsDB.getConversationsWithText(searchQuery)
-                if (text == lastSearchedText) {
-                    showSearchResults(messages, conversations, text)
+            val runnable = Runnable {
+                if (text != lastSearchedText) return@Runnable
+                isSearchLoading = true
+                ensureBackgroundThread {
+                    val searchQuery = "%$text%"
+                    val convMap = (conversationsDB.getNonArchived() + conversationsDB.getAllArchived()).associateBy { it.threadId }
+                    val conversations = conversationsDB.getConversationsWithText(searchQuery)
+                    val localSpecialMessages = messagesDB.getMessagesWithText(searchQuery)
+                        .filter { it.isMMS || it.isScheduled }
+                    val (smsRows, hasMore) = searchSystemSmsPage(text, limit = 50)
+
+                    if (text != lastSearchedText) return@ensureBackgroundThread
+
+                    val results = buildInitialSearchResults(conversations, localSpecialMessages, smsRows, convMap)
+                    val lastRow = smsRows.lastOrNull()
+                    runOnUiThread {
+                        if (text != lastSearchedText) return@runOnUiThread
+                        isSearchLoading = false
+                        searchConversationMap = convMap
+                        searchHasMore = hasMore
+                        searchCursorDateMs = lastRow?.dateMs
+                        searchCursorId = lastRow?.id
+                        renderSearchResults(results, text)
+                    }
                 }
             }
+            searchRunnable = runnable
+            searchHandler.postDelayed(runnable, if (forceUpdate) 0L else 250L)
         } else {
             binding.searchPlaceholder.beVisible()
             binding.searchResultsList.beGone()
         }
     }
 
-    private fun showSearchResults(
-        messages: List<Message>,
+    private fun loadMoreSearchResults(query: String) {
+        if (isSearchLoading || !searchHasMore) return
+        isSearchLoading = true
+        val cursorDateMs = searchCursorDateMs
+        val cursorId = searchCursorId
+        val convMap = searchConversationMap
+        ensureBackgroundThread {
+            val (smsRows, hasMore) = searchSystemSmsPage(
+                query = query,
+                beforeDateMs = cursorDateMs,
+                beforeId = cursorId,
+                limit = 50,
+            )
+            val moreResults = mapSystemSmsToSearchResults(smsRows, convMap)
+            val lastRow = smsRows.lastOrNull()
+            runOnUiThread {
+                isSearchLoading = false
+                if (query != lastSearchedText) return@runOnUiThread
+                searchHasMore = hasMore
+                if (lastRow != null) {
+                    searchCursorDateMs = lastRow.dateMs
+                    searchCursorId = lastRow.id
+                }
+                (binding.searchResultsList.adapter as? SearchResultsAdapter)?.appendItems(moreResults)
+            }
+        }
+    }
+
+    private fun buildInitialSearchResults(
         conversations: List<Conversation>,
-        searchedText: String,
-    ) {
+        localSpecialMessages: List<Message>,
+        smsRows: List<SystemSmsSearchRow>,
+        convMap: Map<Long, Conversation>,
+    ): ArrayList<SearchResult> {
         val searchResults = ArrayList<SearchResult>()
         conversations.forEach { conversation ->
             val date = (conversation.date * 1000L).formatDateOrTime(
@@ -552,62 +632,90 @@ class MainActivity : SimpleActivity() {
                 hideTimeOnOtherDays = true,
                 showCurrentYear = true
             )
-
-            val searchResult = SearchResult(
-                messageId = -1,
-                title = conversation.title,
-                snippet = conversation.phoneNumber,
-                date = date,
-                threadId = conversation.threadId,
-                photoUri = conversation.photoUri
+            searchResults.add(
+                SearchResult(
+                    messageId = -1,
+                    title = conversation.title,
+                    snippet = conversation.phoneNumber,
+                    date = date,
+                    threadId = conversation.threadId,
+                    photoUri = conversation.photoUri
+                )
             )
-            searchResults.add(searchResult)
         }
 
-        messages.sortedByDescending { it.id }.forEach { message ->
+        localSpecialMessages.sortedByDescending { it.id }.forEach { message ->
             var recipient = message.senderName
             if (recipient.isEmpty() && message.participants.isNotEmpty()) {
-                val participantNames = message.participants.map { it.name }
-                recipient = TextUtils.join(", ", participantNames)
+                recipient = TextUtils.join(", ", message.participants.map { it.name })
             }
-
             val date = (message.date * 1000L).formatDateOrTime(
                 context = this,
                 hideTimeOnOtherDays = true,
                 showCurrentYear = true
             )
-
-            val searchResult = SearchResult(
-                messageId = message.id,
-                title = recipient,
-                snippet = message.body,
-                date = date,
-                threadId = message.threadId,
-                photoUri = message.senderPhotoUri
+            searchResults.add(
+                SearchResult(
+                    messageId = message.id,
+                    title = recipient,
+                    snippet = message.body,
+                    date = date,
+                    threadId = message.threadId,
+                    photoUri = message.senderPhotoUri
+                )
             )
-            searchResults.add(searchResult)
         }
 
-        runOnUiThread {
-            binding.searchResultsList.beVisibleIf(searchResults.isNotEmpty())
-            binding.searchPlaceholder.beVisibleIf(searchResults.isEmpty())
+        searchResults.addAll(mapSystemSmsToSearchResults(smsRows, convMap))
+        return searchResults
+    }
 
-            val currAdapter = binding.searchResultsList.adapter
-            if (currAdapter == null) {
-                SearchResultsAdapter(this, searchResults, binding.searchResultsList, searchedText) {
-                    hideKeyboard()
-                    Intent(this, ThreadActivity::class.java).apply {
-                        putExtra(THREAD_ID, (it as SearchResult).threadId)
-                        putExtra(THREAD_TITLE, it.title)
-                        putExtra(SEARCHED_MESSAGE_ID, it.messageId)
-                        startActivity(this)
-                    }
-                }.apply {
-                    binding.searchResultsList.adapter = this
+    private fun mapSystemSmsToSearchResults(
+        smsRows: List<SystemSmsSearchRow>,
+        convMap: Map<Long, Conversation>,
+    ): List<SearchResult> {
+        return smsRows.map { row ->
+            val conv = convMap[row.threadId]
+            val title = conv?.title?.takeIf { it.isNotEmpty() } ?: row.address
+            val photoUri = conv?.photoUri ?: ""
+            val date = row.dateMs.formatDateOrTime(
+                context = this,
+                hideTimeOnOtherDays = true,
+                showCurrentYear = true
+            )
+            SearchResult(
+                messageId = row.id,
+                title = title,
+                snippet = row.body,
+                date = date,
+                threadId = row.threadId,
+                photoUri = photoUri
+            )
+        }
+    }
+
+    private fun renderSearchResults(
+        searchResults: ArrayList<SearchResult>,
+        searchedText: String,
+    ) {
+        binding.searchResultsList.beVisibleIf(searchResults.isNotEmpty())
+        binding.searchPlaceholder.beVisibleIf(searchResults.isEmpty())
+
+        val currAdapter = binding.searchResultsList.adapter
+        if (currAdapter == null) {
+            SearchResultsAdapter(this, searchResults, binding.searchResultsList, searchedText) {
+                hideKeyboard()
+                Intent(this, ThreadActivity::class.java).apply {
+                    putExtra(THREAD_ID, (it as SearchResult).threadId)
+                    putExtra(THREAD_TITLE, it.title)
+                    putExtra(SEARCHED_MESSAGE_ID, it.messageId)
+                    startActivity(this)
                 }
-            } else {
-                (currAdapter as SearchResultsAdapter).updateItems(searchResults, searchedText)
+            }.apply {
+                binding.searchResultsList.adapter = this
             }
+        } else {
+            (currAdapter as SearchResultsAdapter).updateItems(searchResults, searchedText)
         }
     }
 

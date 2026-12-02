@@ -65,6 +65,13 @@ class SearchResultsAdapter(
         }
     }
 
+    fun appendItems(newItems: List<SearchResult>) {
+        if (newItems.isEmpty()) return
+        val start = searchResults.size
+        searchResults.addAll(newItems)
+        notifyItemRangeInserted(start, newItems.size)
+    }
+
     private fun setupView(view: View, searchResult: SearchResult) {
         ItemSearchResultBinding.bind(view).apply {
             searchResultTitle.apply {

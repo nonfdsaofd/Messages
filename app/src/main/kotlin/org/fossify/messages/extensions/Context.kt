@@ -1376,3 +1376,43 @@ fun Context.copyToUri(src: Uri, dst: Uri) {
         }
     }
 }
+
+data class SystemSmsSearchRow(
+    val id: Long,
+    val threadId: Long,
+    val address: String,
+    val body: String,
+    val dateMs: Long,
+)
+
+fun Context.searchSystemSmsPage(
+    query: String,
+    beforeDateMs: Long? = null,
+    beforeId: Long? = null,
+    limit: Int = 50,
+): Pair<List<SystemSmsSearchRow>, Boolean> {
+    val uri = Sms.CONTENT_URI
+    val projection = arrayOf(Sms._ID, Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE)
+    val selectionArgs = mutableListOf("%$query%")
+    val selection = if (beforeDateMs != null && beforeId != null) {
+        selectionArgs.add(beforeDateMs.toString())
+        selectionArgs.add(beforeDateMs.toString())
+        selectionArgs.add(beforeId.toString())
+        "${Sms.BODY} LIKE ? AND (${Sms.DATE} < ? OR (${Sms.DATE} = ? AND ${Sms._ID} < ?))"
+    } else {
+        "${Sms.BODY} LIKE ?"
+    }
+    val sortOrder = "${Sms.DATE} DESC, ${Sms._ID} DESC LIMIT ${limit + 1}"
+    val rows = ArrayList<SystemSmsSearchRow>()
+    queryCursor(uri, projection, selection, selectionArgs.toTypedArray(), sortOrder, showErrors = false) { cursor ->
+        val id = cursor.getLongValue(Sms._ID)
+        val threadId = cursor.getLongValue(Sms.THREAD_ID)
+        val address = cursor.getStringValue(Sms.ADDRESS) ?: ""
+        val body = cursor.getStringValue(Sms.BODY) ?: ""
+        val dateMs = cursor.getLongValue(Sms.DATE)
+        rows.add(SystemSmsSearchRow(id, threadId, address, body, dateMs))
+    }
+    val hasMore = rows.size > limit
+    val page = if (hasMore) rows.subList(0, limit) else rows
+    return Pair(page, hasMore)
+}
