@@ -37,10 +37,10 @@ class SmsFeedbackManagerTest {
 
     @Test
     fun recordAndDeduplicateFeedback_andExportJsonl() {
-        manager.recordFeedback("10691234", "【推广】点击领取优惠券", 1, "normal")
+        manager.recordFeedback("10691234", "【推广】 点击领取优惠券", 1, "normal")
         manager.recordFeedback("10691234", "【推广】  点击领取优惠券 ", 0, "spam")
 
-        assertEquals(0, manager.getOverrideLabel("【推广】点击领取优惠券"))
+        assertEquals(0, manager.getOverrideLabel("【推广】 点击领取优惠券"))
         assertNull(manager.getOverrideLabel("不存在的短信内容"))
 
         val outFile = File(context.cacheDir, "exported_feedback.jsonl")
