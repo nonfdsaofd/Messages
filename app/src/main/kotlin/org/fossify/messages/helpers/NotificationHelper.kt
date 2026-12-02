@@ -175,7 +175,7 @@ class NotificationHelper(private val context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.addAction(
-                R.drawable.ic_copy_vector,
+                org.fossify.commons.R.drawable.ic_copy_vector,
                 context.getString(R.string.copy_otp, otpCode),
                 copyOtpPendingIntent
             )
