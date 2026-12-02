@@ -202,4 +202,8 @@
     <string name="marked_as_spam">Marked as spam &amp; saved to AI dataset</string>
     <string name="marked_as_otp">Marked as verification code &amp; saved to AI dataset</string>
     <string name="marked_as_normal">Marked as normal &amp; saved to AI dataset</string>
+    <string name="test_ai_classifier">Test AI SMS classifier</string>
+    <string name="test_ai_classifier_summary">Enter sample SMS text to preview Normal/Spam/OTP probabilities</string>
+    <string name="test_ai_input_hint">Paste or enter SMS text to test...</string>
+    <string name="test_ai_run">Test</string>
 </resources>

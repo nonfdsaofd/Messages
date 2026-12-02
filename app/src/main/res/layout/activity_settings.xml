@@ -559,6 +559,29 @@
                     tools:text="0 labeled samples saved" />
 
             </RelativeLayout>
+        
+            <RelativeLayout
+                android:id="@+id/settings_test_ai_classifier_holder"
+                style="@style/SettingsHolderTextViewStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/settings_test_ai_classifier_label"
+                    style="@style/SettingsTextLabelStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/test_ai_classifier" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/settings_test_ai_classifier_summary"
+                    style="@style/SettingsTextValueStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@id/settings_test_ai_classifier_label"
+                    android:text="@string/test_ai_classifier_summary" />
+
+            </RelativeLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

@@ -46,6 +46,15 @@ import org.fossify.messages.helpers.LOCK_SCREEN_NOTHING
 import org.fossify.messages.helpers.LOCK_SCREEN_SENDER
 import org.fossify.messages.helpers.LOCK_SCREEN_SENDER_MESSAGE
 import org.fossify.messages.helpers.MessagesImporter
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import org.fossify.commons.extensions.getAlertDialogBuilder
+import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.setupDialogStuff
+import org.fossify.messages.ml.SmsAiClassifier
+import org.fossify.messages.ml.SmsCategory
 import org.fossify.messages.ml.SmsFeedbackManager
 import org.fossify.messages.helpers.refreshConversations
 import java.util.Locale
@@ -495,5 +504,61 @@ class SettingsActivity : SimpleActivity() {
                 exportAiDatasetLauncher.launch("sms_feedback_dataset.jsonl")
             }
         }
+
+        binding.settingsTestAiClassifierHolder.setOnClickListener {
+            showTestAiClassifierDialog()
+        }
+    }
+
+    private fun showTestAiClassifierDialog() {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val input = EditText(this).apply {
+            hint = getString(R.string.test_ai_input_hint)
+            setTextColor(getProperTextColor())
+            setHintTextColor(getProperTextColor() and 0x00FFFFFF or 0x80000000.toInt())
+            minLines = 3
+            maxLines = 6
+        }
+        val resultView = TextView(this).apply {
+            setTextColor(getProperTextColor())
+            setPadding(0, pad / 2, 0, 0)
+            textSize = 14f
+        }
+        container.addView(input)
+        container.addView(resultView)
+
+        getAlertDialogBuilder()
+            .setPositiveButton(R.string.test_ai_run, null)
+            .setNegativeButton(org.fossify.commons.R.string.close, null)
+            .apply {
+                setupDialogStuff(container, this, R.string.test_ai_classifier) { alertDialog ->
+                    alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val body = input.text?.toString()?.trim().orEmpty()
+                        if (body.isEmpty()) {
+                            toast(R.string.test_ai_input_hint)
+                            return@setOnClickListener
+                        }
+                        val res = SmsAiClassifier.getInstance(this@SettingsActivity).classify(body)
+                        val catLabel = when (res.category) {
+                            SmsCategory.NORMAL -> "Normal (普通短信)"
+                            SmsCategory.SPAM -> if (res.spamProb >= 0.72f) "Spam (垃圾短信 - 触发自动归档)" else "Spam (垃圾短信 - 未达 0.72 自动归档阈值)"
+                            SmsCategory.OTP -> "OTP (验证码短信)"
+                        }
+                        val otpLine = res.otpCode?.let { "\n提取验证码: $it" } ?: ""
+                        resultView.text = String.format(
+                            "分类结果: %s\nNormal: %.2f%% | Spam: %.2f%% | OTP: %.2f%%%s",
+                            catLabel,
+                            res.normalProb * 100f,
+                            res.spamProb * 100f,
+                            res.otpProb * 100f,
+                            otpLine
+                        )
+                    }
+                }
+            }
     }
 }
