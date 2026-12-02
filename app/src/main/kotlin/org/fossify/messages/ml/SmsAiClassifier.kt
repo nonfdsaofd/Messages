@@ -1,6 +1,7 @@
 package org.fossify.messages.ml
 
 import android.content.Context
+import android.util.LruCache
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
 import java.nio.ByteBuffer
@@ -59,6 +60,11 @@ class SmsAiClassifier private constructor(private val context: Context) {
     private var interpreter: Interpreter? = null
     private val initLock = Any()
     private val inferLock = Any()
+    private val probCache = LruCache<String, FloatArray>(512)
+
+    fun warmup() {
+        runCatching { ensureInitialized() }
+    }
 
     private fun ensureInitialized() {
         if (interpreter != null) return
@@ -137,22 +143,28 @@ class SmsAiClassifier private constructor(private val context: Context) {
             return SmsClassificationResult(SmsCategory.NORMAL, 1f, 0f, 0f, null)
         }
 
+        val cached = probCache.get(body)
         val probs = FloatArray(3)
         var tfliteFailed = false
         var tfliteError: String? = null
-        runCatching {
-            ensureInitialized()
-            val inputBuf = encodeToBuffer(body)
-            val outputArr = Array(1) { FloatArray(3) }
-            synchronized(inferLock) {
-                interpreter?.run(inputBuf, outputArr)
+        if (cached != null) {
+            System.arraycopy(cached, 0, probs, 0, 3)
+        } else {
+            runCatching {
+                ensureInitialized()
+                val inputBuf = encodeToBuffer(body)
+                val outputArr = Array(1) { FloatArray(3) }
+                synchronized(inferLock) {
+                    interpreter?.run(inputBuf, outputArr)
+                }
+                System.arraycopy(outputArr[0], 0, probs, 0, 3)
+                probCache.put(body, probs.copyOf())
+            }.onFailure {
+                android.util.Log.e("SmsAiClassifier", "TFLite inference failed", it)
+                tfliteFailed = true
+                tfliteError = "${it.javaClass.simpleName}: ${it.message}"
+                probs[0] = 1f
             }
-            System.arraycopy(outputArr[0], 0, probs, 0, 3)
-        }.onFailure {
-            android.util.Log.e("SmsAiClassifier", "TFLite inference failed", it)
-            tfliteFailed = true
-            tfliteError = "${it.javaClass.simpleName}: ${it.message}"
-            probs[0] = 1f
         }
 
         if (override != null) {

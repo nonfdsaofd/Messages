@@ -11,6 +11,7 @@ import org.fossify.commons.helpers.PERMISSION_READ_CONTACTS
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.messages.extensions.rescheduleAllScheduledMessages
 import org.fossify.messages.helpers.MessagingCache
+import org.fossify.messages.ml.SmsAiClassifier
 
 class App : FossifyApp() {
     override val isAppLockFeatureAvailable = true
@@ -32,6 +33,7 @@ class App : FossifyApp() {
 
         ensureBackgroundThread {
             rescheduleAllScheduledMessages()
+            SmsAiClassifier.getInstance(this).warmup()
         }
     }
 

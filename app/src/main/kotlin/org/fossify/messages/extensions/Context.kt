@@ -1393,14 +1393,15 @@ fun Context.searchSystemSmsPage(
 ): Pair<List<SystemSmsSearchRow>, Boolean> {
     val uri = Sms.CONTENT_URI
     val projection = arrayOf(Sms._ID, Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE)
-    val selectionArgs = mutableListOf("%$query%")
+    val escapedQuery = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    val selectionArgs = mutableListOf("%$escapedQuery%")
     val selection = if (beforeDateMs != null && beforeId != null) {
         selectionArgs.add(beforeDateMs.toString())
         selectionArgs.add(beforeDateMs.toString())
         selectionArgs.add(beforeId.toString())
-        "${Sms.BODY} LIKE ? AND (${Sms.DATE} < ? OR (${Sms.DATE} = ? AND ${Sms._ID} < ?))"
+        "${Sms.BODY} LIKE ? ESCAPE '\\' AND (${Sms.DATE} < ? OR (${Sms.DATE} = ? AND ${Sms._ID} < ?))"
     } else {
-        "${Sms.BODY} LIKE ?"
+        "${Sms.BODY} LIKE ? ESCAPE '\\'"
     }
     val sortOrder = "${Sms.DATE} DESC, ${Sms._ID} DESC LIMIT ${limit + 1}"
     val rows = ArrayList<SystemSmsSearchRow>()

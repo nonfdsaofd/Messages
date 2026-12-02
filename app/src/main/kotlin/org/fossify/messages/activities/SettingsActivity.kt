@@ -542,23 +542,28 @@ class SettingsActivity : SimpleActivity() {
                             toast(R.string.test_ai_input_hint)
                             return@setOnClickListener
                         }
-                        val res = SmsAiClassifier.getInstance(this@SettingsActivity).classify(body)
-                        val catLabel = when (res.category) {
-                            SmsCategory.NORMAL -> "Normal (普通短信)"
-                            SmsCategory.SPAM -> if (res.spamProb >= 0.72f) "Spam (垃圾短信 - 触发自动归档)" else "Spam (垃圾短信 - 未达 0.72 自动归档阈值)"
-                            SmsCategory.OTP -> "OTP (验证码短信)"
+                        org.fossify.commons.helpers.ensureBackgroundThread {
+                            val res = SmsAiClassifier.getInstance(this@SettingsActivity).classify(body)
+                            val catLabel = when (res.category) {
+                                SmsCategory.NORMAL -> "Normal (普通短信)"
+                                SmsCategory.SPAM -> if (res.spamProb >= 0.72f) "Spam (垃圾短信 - 触发自动归档)" else "Spam (垃圾短信 - 未达 0.72 自动归档阈值)"
+                                SmsCategory.OTP -> "OTP (验证码短信)"
+                            }
+                            val otpLine = res.otpCode?.let { "\n提取验证码: $it" } ?: ""
+                            val errLine = res.error?.let { "\n[模型异常: $it]" } ?: ""
+                            val textOut = String.format(
+                                "分类结果: %s\nNormal: %.2f%% | Spam: %.2f%% | OTP: %.2f%%%s%s",
+                                catLabel,
+                                res.normalProb * 100f,
+                                res.spamProb * 100f,
+                                res.otpProb * 100f,
+                                otpLine,
+                                errLine
+                            )
+                            runOnUiThread {
+                                resultView.text = textOut
+                            }
                         }
-                        val otpLine = res.otpCode?.let { "\n提取验证码: $it" } ?: ""
-                        val errLine = res.error?.let { "\n[模型异常: $it]" } ?: ""
-                        resultView.text = String.format(
-                            "分类结果: %s\nNormal: %.2f%% | Spam: %.2f%% | OTP: %.2f%%%s%s",
-                            catLabel,
-                            res.normalProb * 100f,
-                            res.spamProb * 100f,
-                            res.otpProb * 100f,
-                            otpLine,
-                            errLine
-                        )
                     }
                 }
             }
