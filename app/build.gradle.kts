@@ -165,5 +165,6 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation("org.robolectric:android-all-instrumented:14-robolectric-10818077-i6")
     testImplementation(libs.androidx.test.core)
 }
