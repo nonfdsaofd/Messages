@@ -549,13 +549,15 @@ class SettingsActivity : SimpleActivity() {
                             SmsCategory.OTP -> "OTP (验证码短信)"
                         }
                         val otpLine = res.otpCode?.let { "\n提取验证码: $it" } ?: ""
+                        val errLine = res.error?.let { "\n[模型异常: $it]" } ?: ""
                         resultView.text = String.format(
-                            "分类结果: %s\nNormal: %.2f%% | Spam: %.2f%% | OTP: %.2f%%%s",
+                            "分类结果: %s\nNormal: %.2f%% | Spam: %.2f%% | OTP: %.2f%%%s%s",
                             catLabel,
                             res.normalProb * 100f,
                             res.spamProb * 100f,
                             res.otpProb * 100f,
-                            otpLine
+                            otpLine,
+                            errLine
                         )
                     }
                 }

@@ -19,7 +19,8 @@ data class SmsClassificationResult(
     val normalProb: Float,
     val spamProb: Float,
     val otpProb: Float,
-    val otpCode: String?
+    val otpCode: String?,
+    val error: String? = null
 )
 
 class SmsAiClassifier private constructor(private val context: Context) {
@@ -138,6 +139,7 @@ class SmsAiClassifier private constructor(private val context: Context) {
 
         val probs = FloatArray(3)
         var tfliteFailed = false
+        var tfliteError: String? = null
         runCatching {
             ensureInitialized()
             val inputBuf = encodeToBuffer(body)
@@ -149,6 +151,7 @@ class SmsAiClassifier private constructor(private val context: Context) {
         }.onFailure {
             android.util.Log.e("SmsAiClassifier", "TFLite inference failed", it)
             tfliteFailed = true
+            tfliteError = "${it.javaClass.simpleName}: ${it.message}"
             probs[0] = 1f
         }
 
@@ -185,7 +188,8 @@ class SmsAiClassifier private constructor(private val context: Context) {
             normalProb = probs[0],
             spamProb = probs[1],
             otpProb = probs[2],
-            otpCode = if (finalCategory == SmsCategory.OTP) otpCandidate else null
+            otpCode = if (finalCategory == SmsCategory.OTP) otpCandidate else null,
+            error = tfliteError
         )
     }
 }

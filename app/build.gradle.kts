@@ -37,6 +37,9 @@ android {
         targetSdk = project.libs.versions.app.build.targetSDK.get().toInt()
         versionName = project.property("VERSION_NAME").toString()
         versionCode = project.property("VERSION_CODE").toString().toInt()
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")
         }
