@@ -21,6 +21,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Run Unit Tests
+        run: ./gradlew testFossDebugUnitTest --no-daemon
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Verify TFLite Model Compatibility & Inference
+        run: |
+          pip install -q tensorflow-cpu numpy
+          python3 ml/verify_model.py
+
       - name: Decode Release Keystore
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
