@@ -688,34 +688,6 @@ class ThreadAdapter(
     }
 
     inner class ThreadViewHolder(val binding: ViewBinding) : ViewHolder(binding.root)
-}
-
-private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
-
-    override fun areItemsTheSame(oldItem: ThreadItem, newItem: ThreadItem): Boolean {
-        if (oldItem::class.java != newItem::class.java) return false
-        return when (oldItem) {
-            is ThreadError -> oldItem.messageId == (newItem as ThreadError).messageId
-            is ThreadSent -> oldItem.messageId == (newItem as ThreadSent).messageId
-            is ThreadSending -> oldItem.messageId == (newItem as ThreadSending).messageId
-            is Message -> Message.areItemsTheSame(oldItem, newItem as Message)
-            is ThreadDateTime -> {
-                val new = newItem as ThreadDateTime
-                oldItem.date == new.date && oldItem.simID == new.simID
-            }
-        }
-    }
-
-    override fun areContentsTheSame(oldItem: ThreadItem, newItem: ThreadItem): Boolean {
-        if (oldItem::class.java != newItem::class.java) return false
-        return when (oldItem) {
-            is ThreadSending -> true
-            is ThreadDateTime -> oldItem.simID == (newItem as ThreadDateTime).simID
-            is ThreadError -> oldItem.messageText == (newItem as ThreadError).messageText
-            is ThreadSent -> oldItem.delivered == (newItem as ThreadSent).delivered
-            is Message -> Message.areContentsTheSame(oldItem, newItem as Message)
-        }
-    }
 
     private fun markSelectedMessagesForAi(label: Int) {
         val selectedMessages = getSelectedItems().filterIsInstance<Message>()
@@ -755,4 +727,33 @@ private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
             }
         }
     }
+}
+
+private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
+
+    override fun areItemsTheSame(oldItem: ThreadItem, newItem: ThreadItem): Boolean {
+        if (oldItem::class.java != newItem::class.java) return false
+        return when (oldItem) {
+            is ThreadError -> oldItem.messageId == (newItem as ThreadError).messageId
+            is ThreadSent -> oldItem.messageId == (newItem as ThreadSent).messageId
+            is ThreadSending -> oldItem.messageId == (newItem as ThreadSending).messageId
+            is Message -> Message.areItemsTheSame(oldItem, newItem as Message)
+            is ThreadDateTime -> {
+                val new = newItem as ThreadDateTime
+                oldItem.date == new.date && oldItem.simID == new.simID
+            }
+        }
+    }
+
+    override fun areContentsTheSame(oldItem: ThreadItem, newItem: ThreadItem): Boolean {
+        if (oldItem::class.java != newItem::class.java) return false
+        return when (oldItem) {
+            is ThreadSending -> true
+            is ThreadDateTime -> oldItem.simID == (newItem as ThreadDateTime).simID
+            is ThreadError -> oldItem.messageText == (newItem as ThreadError).messageText
+            is ThreadSent -> oldItem.delivered == (newItem as ThreadSent).delivered
+            is Message -> Message.areContentsTheSame(oldItem, newItem as Message)
+        }
+    }
+
 }
