@@ -88,7 +88,11 @@ class SettingsActivity : SimpleActivity() {
                 ensureBackgroundThread {
                     val count = SmsFeedbackManager.getInstance(this).exportToUri(uri)
                     runOnUiThread {
-                        toast(getString(R.string.ai_dataset_exported, count))
+                        if (count >= 0) {
+                            toast(getString(R.string.ai_dataset_exported, count))
+                        } else {
+                            toast(R.string.ai_dataset_export_failed)
+                        }
                     }
                 }
             }

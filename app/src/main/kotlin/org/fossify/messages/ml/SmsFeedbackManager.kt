@@ -43,11 +43,13 @@ class SmsFeedbackManager private constructor(private val context: Context) {
                 runCatching {
                     file.forEachLine(Charsets.UTF_8) { line ->
                         if (line.isNotBlank()) {
-                            val obj = JSONObject(line)
-                            val txt = obj.optString("text", "")
-                            val lbl = obj.optInt("label", -1)
-                            if (txt.isNotEmpty() && lbl in 0..2) {
-                                overrideMap[normalize(txt)] = lbl
+                            runCatching {
+                                val obj = JSONObject(line)
+                                val txt = obj.optString("text", "")
+                                val lbl = obj.optInt("label", -1)
+                                if (txt.isNotEmpty() && lbl in 0..2) {
+                                    overrideMap[normalize(txt)] = lbl
+                                }
                             }
                         }
                     }
@@ -106,7 +108,8 @@ class SmsFeedbackManager private constructor(private val context: Context) {
         synchronized(lock) {
             val file = feedbackFile()
             val content = if (file.exists()) file.readText(Charsets.UTF_8) else ""
-            context.contentResolver.openOutputStream(uri)?.use { out ->
+            val output = context.contentResolver.openOutputStream(uri) ?: return -1
+            output.use { out ->
                 out.write(content.toByteArray(Charsets.UTF_8))
             }
             return overrideMap.size

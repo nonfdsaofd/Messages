@@ -68,6 +68,7 @@ import org.fossify.messages.extensions.getMessages
 import org.fossify.messages.extensions.insertOrUpdateConversation
 import org.fossify.messages.extensions.SystemSmsSearchRow
 import org.fossify.messages.extensions.messagesDB
+import org.fossify.messages.extensions.escapeSqlLikeWildcards
 import org.fossify.messages.extensions.searchSystemSmsPage
 import org.fossify.messages.helpers.SEARCHED_MESSAGE_ID
 import org.fossify.messages.helpers.THREAD_ID
@@ -561,7 +562,7 @@ class MainActivity : SimpleActivity() {
                 if (text != lastSearchedText) return@Runnable
                 isSearchLoading = true
                 ensureBackgroundThread {
-                    val searchQuery = "%$text%"
+                    val searchQuery = "%${text.escapeSqlLikeWildcards()}%"
                     val convMap = (conversationsDB.getNonArchived() + conversationsDB.getAllArchived()).associateBy { it.threadId }
                     val conversations = conversationsDB.getConversationsWithText(searchQuery)
                     val localSpecialMessages = messagesDB.getMessagesWithText(searchQuery)

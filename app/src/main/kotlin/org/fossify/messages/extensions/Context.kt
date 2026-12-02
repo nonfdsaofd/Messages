@@ -1393,7 +1393,7 @@ fun Context.searchSystemSmsPage(
 ): Pair<List<SystemSmsSearchRow>, Boolean> {
     val uri = Sms.CONTENT_URI
     val projection = arrayOf(Sms._ID, Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE)
-    val escapedQuery = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    val escapedQuery = query.escapeSqlLikeWildcards()
     val selectionArgs = mutableListOf("%$escapedQuery%")
     val selection = if (beforeDateMs != null && beforeId != null) {
         selectionArgs.add(beforeDateMs.toString())

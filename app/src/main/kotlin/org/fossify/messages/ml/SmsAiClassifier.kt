@@ -56,7 +56,8 @@ class SmsAiClassifier private constructor(private val context: Context) {
         )
     }
 
-    private val charToId = HashMap<Char, Int>(MAX_VOCAB)
+    private val charToId = HashMap<Int, Int>(MAX_VOCAB)
+    @Volatile
     private var interpreter: Interpreter? = null
     private val initLock = Any()
     private val inferLock = Any()
@@ -82,36 +83,48 @@ class SmsAiClassifier private constructor(private val context: Context) {
         context.assets.open(VOCAB_FILE).bufferedReader(Charsets.UTF_8).useLines { lines ->
             var idx = 1
             for (raw in lines) {
-                val ch = when (raw) {
-                    "\\n" -> '\n'
-                    "\\r" -> '\r'
-                    "\\t" -> '\t'
-                    else -> if (raw.isNotEmpty()) raw[0] else continue
+                val codePoint = when (raw) {
+                    "\\n" -> '\n'.code
+                    "\\r" -> '\r'.code
+                    "\\t" -> '\t'.code
+                    else -> if (raw.isNotEmpty()) raw.codePointAt(0) else continue
                 }
-                charToId[ch] = idx++
+                charToId[codePoint] = idx++
             }
         }
     }
 
     private fun loadModelFile(): MappedByteBuffer {
-        val afd = context.assets.openFd(MODEL_FILE)
-        FileInputStream(afd.fileDescriptor).use { fis ->
-            return fis.channel.map(FileChannel.MapMode.READ_ONLY, afd.startOffset, afd.declaredLength)
+        return context.assets.openFd(MODEL_FILE).use { afd ->
+            FileInputStream(afd.fileDescriptor).channel.map(
+                FileChannel.MapMode.READ_ONLY,
+                afd.startOffset,
+                afd.declaredLength
+            )
         }
+    }
+
+    internal fun encodeToIds(text: String): IntArray {
+        if (charToId.isEmpty()) {
+            synchronized(initLock) {
+                if (charToId.isEmpty()) loadVocab()
+            }
+        }
+        val ids = IntArray(MAX_LEN)
+        var charOffset = 0
+        var tokenIndex = 0
+        while (charOffset < text.length && tokenIndex < MAX_LEN) {
+            val codePoint = text.codePointAt(charOffset)
+            ids[tokenIndex++] = charToId[codePoint]
+                ?: (((codePoint and 0x7FFFFFFF) % HASH_BUCKETS) + MAX_VOCAB + 1)
+            charOffset += Character.charCount(codePoint)
+        }
+        return ids
     }
 
     private fun encodeToBuffer(text: String): ByteBuffer {
         val buf = ByteBuffer.allocateDirect(MAX_LEN * 4).order(ByteOrder.nativeOrder())
-        val limit = minOf(text.length, MAX_LEN)
-        for (i in 0 until MAX_LEN) {
-            val id = if (i < limit) {
-                val ch = text[i]
-                charToId[ch] ?: (((ch.code and 0x7FFFFFFF) % HASH_BUCKETS) + MAX_VOCAB + 1)
-            } else {
-                0
-            }
-            buf.putInt(id)
-        }
+        encodeToIds(text).forEach(buf::putInt)
         buf.rewind()
         return buf
     }
@@ -143,6 +156,21 @@ class SmsAiClassifier private constructor(private val context: Context) {
             return SmsClassificationResult(SmsCategory.NORMAL, 1f, 0f, 0f, null)
         }
 
+        if (override != null) {
+            val category = when (override) {
+                1 -> SmsCategory.SPAM
+                2 -> SmsCategory.OTP
+                else -> SmsCategory.NORMAL
+            }
+            return SmsClassificationResult(
+                category = category,
+                normalProb = if (category == SmsCategory.NORMAL) 1f else 0f,
+                spamProb = if (category == SmsCategory.SPAM) 1f else 0f,
+                otpProb = if (category == SmsCategory.OTP) 1f else 0f,
+                otpCode = if (category == SmsCategory.OTP) otpCandidate else null
+            )
+        }
+
         val cached = probCache.get(body)
         val probs = FloatArray(3)
         var tfliteFailed = false
@@ -165,21 +193,6 @@ class SmsAiClassifier private constructor(private val context: Context) {
                 tfliteError = "${it.javaClass.simpleName}: ${it.message}"
                 probs[0] = 1f
             }
-        }
-
-        if (override != null) {
-            val cat = when (override) {
-                1 -> SmsCategory.SPAM
-                2 -> SmsCategory.OTP
-                else -> SmsCategory.NORMAL
-            }
-            return SmsClassificationResult(
-                category = cat,
-                normalProb = if (cat == SmsCategory.NORMAL) 1f else 0f,
-                spamProb = if (cat == SmsCategory.SPAM) 1f else 0f,
-                otpProb = if (cat == SmsCategory.OTP) 1f else 0f,
-                otpCode = if (cat == SmsCategory.OTP) otpCandidate else null
-            )
         }
 
         val maxIdx = probs.indices.maxByOrNull { probs[it] } ?: 0

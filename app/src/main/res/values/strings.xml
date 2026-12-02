@@ -193,6 +193,7 @@
     <string name="export_ai_dataset">Export AI feedback dataset</string>
     <string name="ai_dataset_count">%d labeled samples saved</string>
     <string name="ai_dataset_exported">Exported %d labeled samples</string>
+    <string name="ai_dataset_export_failed">Unable to export AI feedback dataset</string>
     <string name="ai_dataset_empty">No labeled samples yet. Long-press any message to mark it.</string>
     <string name="copy_otp">Copy code: %s</string>
     <string name="otp_copied">Copied verification code: %s</string>

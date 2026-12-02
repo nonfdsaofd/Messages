@@ -92,4 +92,15 @@ class SmsAiClassifierTest {
         assertNotNull(otpRes.otpCode)
         assertEquals("889900", otpRes.otpCode)
     }
+    @Test
+    fun encodeToIds_treatsSupplementaryUnicodeAsOneToken() {
+        val vocabLines = context.assets.open("vocab.txt").bufferedReader().readLines()
+        val emojiIndex = vocabLines.indexOf("😀")
+        assertTrue("Test emoji must exist in vocabulary", emojiIndex >= 0)
+        val encoded = classifier.encodeToIds("😀A")
+        assertEquals(emojiIndex + 1, encoded[0])
+        assertTrue("The following character should be token two", encoded[1] != 0)
+        assertEquals(0, encoded[2])
+    }
+
 }

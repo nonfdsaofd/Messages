@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import org.fossify.messages.models.Conversation
 import org.fossify.messages.models.Draft
 import org.fossify.messages.models.Message
+import org.fossify.messages.extensions.escapeSqlLikeWildcards
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -119,4 +120,30 @@ class MessagesDatabaseTest {
         db.DraftsDao().delete(55L)
         assertNull(db.DraftsDao().getDraftById(55L))
     }
+    @Test
+    fun daoSearch_treatsLikeWildcardsAsLiteralCharacters() {
+        val literalTitle = Conversation(
+            threadId = 301L, snippet = "", date = 1, read = true,
+            title = "A_1", photoUri = "", isGroupConversation = false,
+            phoneNumber = "", isArchived = false
+        )
+        val wildcardTitle = literalTitle.copy(threadId = 302L, title = "AX1")
+        db.ConversationsDao().insertOrUpdate(literalTitle)
+        db.ConversationsDao().insertOrUpdate(wildcardTitle)
+        val conversationQuery = "%${"A_1".escapeSqlLikeWildcards()}%"
+        val conversationIds = db.ConversationsDao().getConversationsWithText(conversationQuery).map { it.threadId }
+        assertEquals(listOf(301L), conversationIds)
+
+        val baseMessage = Message(
+            id = 301L, body = "A_1", type = 1, status = 0,
+            participants = arrayListOf(), date = 1, read = true, threadId = 301L,
+            isMMS = false, attachment = null, senderPhoneNumber = "10086",
+            senderName = "10086", senderPhotoUri = "", subscriptionId = 1
+        )
+        db.MessagesDao().insertOrUpdate(baseMessage)
+        db.MessagesDao().insertOrUpdate(baseMessage.copy(id = 302L, body = "AX1"))
+        val messageQuery = "%${"A_1".escapeSqlLikeWildcards()}%"
+        assertEquals(listOf(301L), db.MessagesDao().getMessagesWithText(messageQuery).map { it.id })
+    }
+
 }

@@ -382,24 +382,32 @@ class ThreadAdapter(
         ItemMessageBinding.bind(view).apply {
             threadMessageHolder.isSelected = selectedKeys.contains(message.getSelectionKey())
             threadMessageCopyOtp.apply {
-                val aiClassifier = SmsAiClassifier.getInstance(activity)
-                val otpCode = if (message.isReceivedMessage() && activity.config.enableAiOtp) {
-                    val res = aiClassifier.classify(message.body)
-                    if (res.category == SmsCategory.OTP) res.otpCode else null
-                } else {
-                    null
-                }
-                if (otpCode != null) {
-                    beVisible()
-                    text = activity.getString(R.string.copy_otp, otpCode)
-                    setTextColor(activity.getProperPrimaryColor())
-                    setOnClickListener {
-                        activity.copyToClipboard(otpCode)
-                        activity.toast(activity.getString(R.string.otp_copied, otpCode))
+                val messageBody = message.body
+                val messageKey = message.getStableId()
+                tag = messageKey
+                beGone()
+                setOnClickListener(null)
+
+                if (message.isReceivedMessage() && activity.config.enableAiOtp) {
+                    ensureBackgroundThread {
+                        val result = SmsAiClassifier.getInstance(activity).classify(messageBody)
+                        val otpCode = if (result.category == SmsCategory.OTP) result.otpCode else null
+                        activity.runOnUiThread {
+                            val canShowOtp = tag == messageKey &&
+                                activity.config.enableAiOtp &&
+                                !activity.isFinishing &&
+                                !activity.isDestroyed
+                            if (canShowOtp && otpCode != null) {
+                                beVisible()
+                                text = activity.getString(R.string.copy_otp, otpCode)
+                                setTextColor(activity.getProperPrimaryColor())
+                                setOnClickListener {
+                                    activity.copyToClipboard(otpCode)
+                                    activity.toast(activity.getString(R.string.otp_copied, otpCode))
+                                }
+                            }
+                        }
                     }
-                } else {
-                    beGone()
-                    setOnClickListener(null)
                 }
             }
             threadMessageBody.apply {

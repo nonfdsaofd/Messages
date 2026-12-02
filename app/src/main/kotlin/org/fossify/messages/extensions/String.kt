@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package org.fossify.messages.extensions
 
 fun String.getExtensionFromMimeType(): String {
@@ -46,4 +48,9 @@ fun String.isZipMimeType(): Boolean {
 
 fun String.isPlainTextMimeType(): Boolean {
     return lowercase() == "text/plain"
+}
+
+/** Escapes SQL LIKE metacharacters so user input is matched literally. */
+fun String.escapeSqlLikeWildcards(): String {
+    return replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 }
