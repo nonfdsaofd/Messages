@@ -153,8 +153,8 @@ def main():
             else:
                 f.write(ch + "\n")
 
+    # Export float32 TFLite to avoid newer quantized op versions (e.g. FULLY_CONNECTED v12) incompatible with older Android TFLite AARs
     converter = tf.lite.TFLiteConverter.from_keras_model(model)
-    converter.optimizations = [tf.lite.Optimize.DEFAULT]
     tflite_model = converter.convert()
 
     tflite_path = os.path.join(args.output_dir, "sms_classifier.tflite")
