@@ -163,4 +163,19 @@
     <string name="mms_error_carrier_disabled">未发送消息：运营商不允许彩信</string>
     <string name="mms_sending_error_details">%1$s (M%2$d)</string>
     <string name="mms_sending_error_http_details">%1$s (M%2$d/%3$d)</string>
+    <string name="ai_filtering">AI 智能过滤与验证码</string>
+    <string name="enable_ai_spam_filter">启用 AI 垃圾短信过滤（自动归档并静音）</string>
+    <string name="enable_ai_otp">启用 AI 验证码识别与一键复制</string>
+    <string name="export_ai_dataset">导出 AI 标注数据集（用于增强训练）</string>
+    <string name="ai_dataset_count">已标注 %d 条反馈样本</string>
+    <string name="ai_dataset_exported">已导出 %d 条标注样本</string>
+    <string name="ai_dataset_empty">暂无标注样本，长按任意短信即可标记漏网之鱼</string>
+    <string name="copy_otp">一键复制验证码: %s</string>
+    <string name="otp_copied">已复制验证码: %s</string>
+    <string name="mark_as_spam">标记为垃圾短信（加入训练集）</string>
+    <string name="mark_as_otp">标记为验证码短信（加入训练集）</string>
+    <string name="mark_as_normal">标记为正常短信（加入训练集）</string>
+    <string name="marked_as_spam">已标记为垃圾短信并保存至 AI 训练集</string>
+    <string name="marked_as_otp">已标记为验证码短信并保存至 AI 训练集</string>
+    <string name="marked_as_normal">已标记为正常短信并保存至 AI 训练集</string>
 </resources>

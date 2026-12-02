@@ -84,6 +84,12 @@ import org.fossify.messages.helpers.setupAudio
 import org.fossify.messages.helpers.setupDocumentPreview
 import org.fossify.messages.helpers.setupVCardPreview
 import org.fossify.messages.models.Attachment
+import org.fossify.commons.extensions.toast
+import org.fossify.messages.extensions.updateConversationArchivedStatus
+import org.fossify.messages.helpers.refreshConversations
+import org.fossify.messages.ml.SmsAiClassifier
+import org.fossify.messages.ml.SmsCategory
+import org.fossify.messages.ml.SmsFeedbackManager
 import org.fossify.messages.models.Message
 import org.fossify.messages.models.ThreadItem
 import org.fossify.messages.models.ThreadItem.ThreadDateTime
@@ -135,6 +141,9 @@ class ThreadAdapter(
             findItem(R.id.cab_select_text).isVisible = isOneItemSelected && hasText
             findItem(R.id.cab_properties).isVisible = isOneItemSelected
             findItem(R.id.cab_restore).isVisible = isRecycleBin
+            findItem(R.id.cab_mark_spam).isVisible = hasText
+            findItem(R.id.cab_mark_otp).isVisible = hasText
+            findItem(R.id.cab_mark_normal).isVisible = hasText
         }
     }
 
@@ -153,6 +162,9 @@ class ThreadAdapter(
             R.id.cab_restore -> askConfirmRestore()
             R.id.cab_select_all -> selectAll()
             R.id.cab_properties -> showMessageDetails()
+            R.id.cab_mark_spam -> markSelectedMessagesForAi(1)
+            R.id.cab_mark_otp -> markSelectedMessagesForAi(2)
+            R.id.cab_mark_normal -> markSelectedMessagesForAi(0)
         }
     }
 
@@ -369,6 +381,27 @@ class ThreadAdapter(
     private fun setupView(holder: ViewHolder, view: View, message: Message) {
         ItemMessageBinding.bind(view).apply {
             threadMessageHolder.isSelected = selectedKeys.contains(message.getSelectionKey())
+            threadMessageCopyOtp.apply {
+                val aiClassifier = SmsAiClassifier.getInstance(activity)
+                val otpCode = if (message.isReceivedMessage() && activity.config.enableAiOtp) {
+                    val res = aiClassifier.classify(message.body)
+                    if (res.category == SmsCategory.OTP) res.otpCode else null
+                } else {
+                    null
+                }
+                if (otpCode != null) {
+                    beVisible()
+                    text = activity.getString(R.string.copy_otp, otpCode)
+                    setTextColor(activity.getProperPrimaryColor())
+                    setOnClickListener {
+                        activity.copyToClipboard(otpCode)
+                        activity.toast(activity.getString(R.string.otp_copied, otpCode))
+                    }
+                } else {
+                    beGone()
+                    setOnClickListener(null)
+                }
+            }
             threadMessageBody.apply {
                 text = message.body
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
@@ -681,6 +714,45 @@ private class ThreadItemDiffCallback : DiffUtil.ItemCallback<ThreadItem>() {
             is ThreadError -> oldItem.messageText == (newItem as ThreadError).messageText
             is ThreadSent -> oldItem.delivered == (newItem as ThreadSent).delivered
             is Message -> Message.areContentsTheSame(oldItem, newItem as Message)
+        }
+    }
+
+    private fun markSelectedMessagesForAi(label: Int) {
+        val selectedMessages = getSelectedItems().filterIsInstance<Message>()
+        if (selectedMessages.isEmpty()) return
+        val classifier = SmsAiClassifier.getInstance(activity)
+        val feedback = SmsFeedbackManager.getInstance(activity)
+        ensureBackgroundThread {
+            selectedMessages.forEach { msg ->
+                if (msg.body.isNotBlank()) {
+                    val pred = SmsFeedbackManager.labelToName(classifier.classify(msg.body).category.id)
+                    feedback.recordFeedback(msg.senderPhoneNumber, msg.body, label, pred)
+                }
+                if (label == 1) {
+                    activity.updateConversationArchivedStatus(msg.threadId, true)
+                } else if (label == 0) {
+                    activity.updateConversationArchivedStatus(msg.threadId, false)
+                }
+            }
+            if (label == 2) {
+                val code = classifier.extractOtpCode(selectedMessages.first().body)
+                if (code != null) {
+                    activity.runOnUiThread {
+                        activity.copyToClipboard(code)
+                    }
+                }
+            }
+            activity.runOnUiThread {
+                val toastRes = when (label) {
+                    1 -> R.string.marked_as_spam
+                    2 -> R.string.marked_as_otp
+                    else -> R.string.marked_as_normal
+                }
+                activity.toast(toastRes)
+                refreshConversations()
+                notifyDataSetChanged()
+                finishActMode()
+            }
         }
     }
 }

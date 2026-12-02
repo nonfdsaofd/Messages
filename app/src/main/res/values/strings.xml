@@ -187,4 +187,19 @@
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
     -->
+    <string name="ai_filtering">AI Smart Filtering</string>
+    <string name="enable_ai_spam_filter">Enable AI spam SMS filter (archive &amp; mute)</string>
+    <string name="enable_ai_otp">Enable AI verification code one-tap copy</string>
+    <string name="export_ai_dataset">Export AI feedback dataset</string>
+    <string name="ai_dataset_count">%d labeled samples saved</string>
+    <string name="ai_dataset_exported">Exported %d labeled samples</string>
+    <string name="ai_dataset_empty">No labeled samples yet. Long-press any message to mark it.</string>
+    <string name="copy_otp">Copy code: %s</string>
+    <string name="otp_copied">Copied verification code: %s</string>
+    <string name="mark_as_spam">Mark as spam (AI train)</string>
+    <string name="mark_as_otp">Mark as OTP code (AI train)</string>
+    <string name="mark_as_normal">Mark as normal (AI train)</string>
+    <string name="marked_as_spam">Marked as spam &amp; saved to AI dataset</string>
+    <string name="marked_as_otp">Marked as verification code &amp; saved to AI dataset</string>
+    <string name="marked_as_normal">Marked as normal &amp; saved to AI dataset</string>
 </resources>

@@ -46,6 +46,7 @@ import org.fossify.messages.helpers.LOCK_SCREEN_NOTHING
 import org.fossify.messages.helpers.LOCK_SCREEN_SENDER
 import org.fossify.messages.helpers.LOCK_SCREEN_SENDER_MESSAGE
 import org.fossify.messages.helpers.MessagesImporter
+import org.fossify.messages.ml.SmsFeedbackManager
 import org.fossify.messages.helpers.refreshConversations
 import java.util.Locale
 import kotlin.system.exitProcess
@@ -71,6 +72,18 @@ class SettingsActivity : SimpleActivity() {
         }
 
     private var exportMessagesDialog: ExportMessagesDialog? = null
+
+    private val exportAiDatasetLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument(messagesFileType)) { uri ->
+            if (uri != null) {
+                ensureBackgroundThread {
+                    val count = SmsFeedbackManager.getInstance(this).exportToUri(uri)
+                    runOnUiThread {
+                        toast(getString(R.string.ai_dataset_exported, count))
+                    }
+                }
+            }
+        }
 
     private val saveDocument =
         registerForActivityResult(ActivityResultContracts.CreateDocument(messagesFileType)) { uri ->
@@ -119,6 +132,7 @@ class SettingsActivity : SimpleActivity() {
         setupAppPasswordProtection()
         setupMessagesExport()
         setupMessagesImport()
+        setupAiFiltering()
         updateTextColors(binding.settingsNestedScrollview)
 
         if (
@@ -149,7 +163,8 @@ class SettingsActivity : SimpleActivity() {
         }
     }
 
-    private fun setupMessagesImport() {
+    private fun setupMessagesImport()
+        setupAiFiltering() {
         binding.settingsImportMessagesHolder.setOnClickListener {
             getContent.launch(messageImportFileTypes.toTypedArray())
         }
@@ -457,4 +472,29 @@ class SettingsActivity : SimpleActivity() {
             else -> R.string.mms_file_size_limit_none
         }
     )
+
+    private fun setupAiFiltering() {
+        binding.settingsEnableAiSpamFilter.isChecked = config.enableAiSpamFilter
+        binding.settingsEnableAiSpamFilterHolder.setOnClickListener {
+            binding.settingsEnableAiSpamFilter.toggle()
+            config.enableAiSpamFilter = binding.settingsEnableAiSpamFilter.isChecked
+        }
+
+        binding.settingsEnableAiOtp.isChecked = config.enableAiOtp
+        binding.settingsEnableAiOtpHolder.setOnClickListener {
+            binding.settingsEnableAiOtp.toggle()
+            config.enableAiOtp = binding.settingsEnableAiOtp.isChecked
+        }
+
+        val count = SmsFeedbackManager.getInstance(this).getFeedbackCount()
+        binding.settingsExportAiDatasetCount.text = getString(R.string.ai_dataset_count, count)
+        binding.settingsExportAiDatasetHolder.setOnClickListener {
+            val currentCount = SmsFeedbackManager.getInstance(this).getFeedbackCount()
+            if (currentCount == 0) {
+                toast(R.string.ai_dataset_empty)
+            } else {
+                exportAiDatasetLauncher.launch("sms_feedback_dataset.jsonl")
+            }
+        }
+    }
 }

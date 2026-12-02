@@ -48,10 +48,14 @@ const val IS_ARCHIVE_AVAILABLE = "is_archive_available"
 const val CUSTOM_NOTIFICATIONS = "custom_notifications"
 const val IS_LAUNCHED_FROM_SHORTCUT = "is_launched_from_shortcut"
 const val KEEP_CONVERSATIONS_ARCHIVED = "keep_conversations_archived"
+const val ENABLE_AI_SPAM_FILTER = "enable_ai_spam_filter"
+const val ENABLE_AI_OTP = "enable_ai_otp"
+const val OTP_CODE = "otp_code"
 
 private const val PATH = "org.fossify.org.fossify.messages.action."
 const val MARK_AS_READ = PATH + "mark_as_read"
 const val REPLY = PATH + "reply"
+const val COPY_OTP = PATH + "copy_otp"
 
 // view types for the thread list view
 const val THREAD_DATE_TIME = 1

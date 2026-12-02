@@ -115,6 +115,14 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getInt(SOFT_KEYBOARD_HEIGHT, context.getDefaultKeyboardHeight())
         set(keyboardHeight) = prefs.edit().putInt(SOFT_KEYBOARD_HEIGHT, keyboardHeight).apply()
 
+    var enableAiSpamFilter: Boolean
+        get() = prefs.getBoolean(ENABLE_AI_SPAM_FILTER, true)
+        set(enableAiSpamFilter) = prefs.edit().putBoolean(ENABLE_AI_SPAM_FILTER, enableAiSpamFilter).apply()
+
+    var enableAiOtp: Boolean
+        get() = prefs.getBoolean(ENABLE_AI_OTP, true)
+        set(enableAiOtp) = prefs.edit().putBoolean(ENABLE_AI_OTP, enableAiOtp).apply()
+
     var useRecycleBin: Boolean
         get() = prefs.getBoolean(USE_RECYCLE_BIN, false)
         set(useRecycleBin) = prefs.edit().putBoolean(USE_RECYCLE_BIN, useRecycleBin).apply()

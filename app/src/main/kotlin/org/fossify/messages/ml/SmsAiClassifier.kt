@@ -1,0 +1,188 @@
+package org.fossify.messages.ml
+
+import android.content.Context
+import org.tensorflow.lite.Interpreter
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.MappedByteBuffer
+import java.nio.channels.FileChannel
+
+enum class SmsCategory(val id: Int) {
+    NORMAL(0),
+    SPAM(1),
+    OTP(2)
+}
+
+data class SmsClassificationResult(
+    val category: SmsCategory,
+    val normalProb: Float,
+    val spamProb: Float,
+    val otpProb: Float,
+    val otpCode: String?
+)
+
+class SmsAiClassifier private constructor(private val context: Context) {
+
+    companion object {
+        private const val MODEL_FILE = "sms_classifier.tflite"
+        private const val VOCAB_FILE = "vocab.txt"
+        private const val MAX_LEN = 180
+        private const val MAX_VOCAB = 4500
+        private const val HASH_BUCKETS = 500
+
+        @Volatile
+        private var instance: SmsAiClassifier? = null
+
+        fun getInstance(context: Context): SmsAiClassifier {
+            return instance ?: synchronized(this) {
+                instance ?: SmsAiClassifier(context.applicationContext).also { instance = it }
+            }
+        }
+
+        private val OTP_PATTERNS = listOf(
+            Regex("""(?:验证码|校验码|动态码|确认码|安全码|随机密码|短信密码|登录码|激活码)[：:\s是为]*([A-Za-z0-9]{4,8})"""),
+            Regex("""([A-Za-z0-9]{4,8})[（(]\s*(?:登录|注册|身份|动态|安全)?验证码"""),
+            Regex("""(?:verification\s+code|auth(?:entication)?\s+code|one[- ]time\s+pass(?:code|word)|security\s+code|OTP|passcode)[^A-Za-z0-9]{1,12}([A-Za-z0-9]{4,8})""", RegexOption.IGNORE_CASE),
+            Regex("""\bG-([0-9]{6})\b"""),
+            Regex("""\b([0-9]{4,8})\s+is\s+your\s+(?:[A-Za-z0-9]+\s+)?(?:verification|authentication|security|login|OTP)""", RegexOption.IGNORE_CASE)
+        )
+
+        private val OTP_KEYWORDS = listOf(
+            "验证码", "校验码", "动态码", "随机密码", "短信密码",
+            "verification code", "authentication code", "one-time", "passcode", "otp"
+        )
+    }
+
+    private val charToId = HashMap<Char, Int>(MAX_VOCAB)
+    private var interpreter: Interpreter? = null
+    private val initLock = Any()
+    private val inferLock = Any()
+
+    private fun ensureInitialized() {
+        if (interpreter != null) return
+        synchronized(initLock) {
+            if (interpreter != null) return
+            loadVocab()
+            val options = Interpreter.Options().apply {
+                setNumThreads(2)
+            }
+            interpreter = Interpreter(loadModelFile(), options)
+        }
+    }
+
+    private fun loadVocab() {
+        context.assets.open(VOCAB_FILE).bufferedReader(Charsets.UTF_8).useLines { lines ->
+            var idx = 1
+            for (raw in lines) {
+                val ch = when (raw) {
+                    "\\n" -> '\n'
+                    "\\r" -> '\r'
+                    "\\t" -> '\t'
+                    else -> if (raw.isNotEmpty()) raw[0] else continue
+                }
+                charToId[ch] = idx++
+            }
+        }
+    }
+
+    private fun loadModelFile(): MappedByteBuffer {
+        val afd = context.assets.openFd(MODEL_FILE)
+        FileInputStream(afd.fileDescriptor).use { fis ->
+            return fis.channel.map(FileChannel.MapMode.READ_ONLY, afd.startOffset, afd.declaredLength)
+        }
+    }
+
+    private fun encodeToBuffer(text: String): ByteBuffer {
+        val buf = ByteBuffer.allocateDirect(MAX_LEN * 4).order(ByteOrder.nativeOrder())
+        val limit = minOf(text.length, MAX_LEN)
+        for (i in 0 until MAX_LEN) {
+            val id = if (i < limit) {
+                val ch = text[i]
+                charToId[ch] ?: (((ch.code and 0x7FFFFFFF) % HASH_BUCKETS) + MAX_VOCAB + 1)
+            } else {
+                0
+            }
+            buf.putInt(id)
+        }
+        buf.rewind()
+        return buf
+    }
+
+    fun extractOtpCode(body: String): String? {
+        for (pattern in OTP_PATTERNS) {
+            val match = pattern.find(body)
+            if (match != null && match.groupValues.size > 1) {
+                val candidate = match.groupValues[1]
+                if (candidate.any { it.isDigit() }) {
+                    return candidate
+                }
+            }
+        }
+        if (OTP_KEYWORDS.any { body.contains(it, ignoreCase = true) }) {
+            val fallback = Regex("""(?<![0-9A-Za-z])([0-9]{4,8})(?![0-9A-Za-z])""").find(body)
+            if (fallback != null) {
+                return fallback.groupValues[1]
+            }
+        }
+        return null
+    }
+
+    fun classify(body: String): SmsClassificationResult {
+        val override = SmsFeedbackManager.getInstance(context).getOverrideLabel(body)
+        val otpCandidate = extractOtpCode(body)
+
+        if (body.isBlank()) {
+            return SmsClassificationResult(SmsCategory.NORMAL, 1f, 0f, 0f, null)
+        }
+
+        val probs = FloatArray(3)
+        runCatching {
+            ensureInitialized()
+            val inputBuf = encodeToBuffer(body)
+            val outputArr = Array(1) { FloatArray(3) }
+            synchronized(inferLock) {
+                interpreter?.run(inputBuf, outputArr)
+            }
+            System.arraycopy(outputArr[0], 0, probs, 0, 3)
+        }.onFailure {
+            probs[0] = 1f
+        }
+
+        if (override != null) {
+            val cat = when (override) {
+                1 -> SmsCategory.SPAM
+                2 -> SmsCategory.OTP
+                else -> SmsCategory.NORMAL
+            }
+            return SmsClassificationResult(
+                category = cat,
+                normalProb = if (cat == SmsCategory.NORMAL) 1f else 0f,
+                spamProb = if (cat == SmsCategory.SPAM) 1f else 0f,
+                otpProb = if (cat == SmsCategory.OTP) 1f else 0f,
+                otpCode = if (cat == SmsCategory.OTP) otpCandidate else null
+            )
+        }
+
+        val maxIdx = probs.indices.maxByOrNull { probs[it] } ?: 0
+        val category = when (maxIdx) {
+            1 -> SmsCategory.SPAM
+            2 -> SmsCategory.OTP
+            else -> SmsCategory.NORMAL
+        }
+
+        val finalCategory = if (category != SmsCategory.OTP && probs[2] >= 0.35f && otpCandidate != null) {
+            SmsCategory.OTP
+        } else {
+            category
+        }
+
+        return SmsClassificationResult(
+            category = finalCategory,
+            normalProb = probs[0],
+            spamProb = probs[1],
+            otpProb = probs[2],
+            otpCode = if (finalCategory == SmsCategory.OTP) otpCandidate else null
+        )
+    }
+}

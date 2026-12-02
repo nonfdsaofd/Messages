@@ -23,6 +23,9 @@ import org.fossify.messages.activities.ThreadActivity
 import org.fossify.messages.extensions.config
 import org.fossify.messages.extensions.shortcutHelper
 import org.fossify.messages.messaging.isShortCodeWithLetters
+import org.fossify.messages.ml.SmsAiClassifier
+import org.fossify.messages.ml.SmsCategory
+import org.fossify.messages.receivers.CopyOtpReceiver
 import org.fossify.messages.receivers.DeleteSmsReceiver
 import org.fossify.messages.receivers.DirectReplyReceiver
 import org.fossify.messages.receivers.MarkAsReadReceiver
@@ -151,6 +154,31 @@ class NotificationHelper(private val context: Context) {
             setAutoCancel(true)
             setOnlyAlertOnce(alertOnlyOnce)
             setSound(soundUri, AudioManager.STREAM_NOTIFICATION)
+        }
+
+        val otpCode = if (context.config.enableAiOtp) {
+            val aiResult = SmsAiClassifier.getInstance(context).classify(body)
+            if (aiResult.category == SmsCategory.OTP) aiResult.otpCode else null
+        } else {
+            null
+        }
+        if (otpCode != null) {
+            val copyOtpIntent = Intent(context, CopyOtpReceiver::class.java).apply {
+                action = COPY_OTP
+                putExtra(OTP_CODE, otpCode)
+                putExtra(THREAD_ID, threadId)
+            }
+            val copyOtpPendingIntent = PendingIntent.getBroadcast(
+                context,
+                notificationId + 100000,
+                copyOtpIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                R.drawable.ic_copy_vector,
+                context.getString(R.string.copy_otp, otpCode),
+                copyOtpPendingIntent
+            )
         }
 
         if (replyAction != null && context.config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER_MESSAGE) {

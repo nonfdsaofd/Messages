@@ -12,7 +12,9 @@ import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.models.PhoneNumber
 import org.fossify.commons.models.SimpleContact
+import org.fossify.messages.extensions.config
 import org.fossify.messages.extensions.getConversations
+import org.fossify.messages.extensions.markThreadMessagesRead
 import org.fossify.messages.extensions.getNameFromAddress
 import org.fossify.messages.extensions.getNotificationBitmap
 import org.fossify.messages.extensions.getThreadId
@@ -25,6 +27,8 @@ import org.fossify.messages.extensions.updateConversationArchivedStatus
 import org.fossify.messages.helpers.ReceiverUtils.isMessageFilteredOut
 import org.fossify.messages.helpers.refreshConversations
 import org.fossify.messages.helpers.refreshMessages
+import org.fossify.messages.ml.SmsAiClassifier
+import org.fossify.messages.ml.SmsCategory
 import org.fossify.messages.models.Message
 
 class SmsReceiver : BroadcastReceiver() {
@@ -137,20 +141,37 @@ class SmsReceiver : BroadcastReceiver() {
 
         context.messagesDB.insertOrUpdate(message)
 
-        if (context.shouldUnarchive()) {
-            context.updateConversationArchivedStatus(threadId, false)
+        val isSavedContact = context.getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true).use {
+            SimpleContactsHelper(context).existsSync(address, it) == ContactLookupResult.Found
+        }
+        val isAiSpam = if (context.config.enableAiSpamFilter && !isSavedContact) {
+            val res = SmsAiClassifier.getInstance(context).classify(body)
+            res.category == SmsCategory.SPAM && res.spamProb >= 0.72f
+        } else {
+            false
         }
 
-        refreshMessages()
-        refreshConversations()
-        context.showReceivedMessageNotification(
-            messageId = newMessageId,
-            isMms = false,
-            address = address,
-            senderName = senderName,
-            body = body,
-            threadId = threadId,
-            bitmap = bitmap
-        )
+        if (isAiSpam) {
+            context.updateConversationArchivedStatus(threadId, true)
+            context.markThreadMessagesRead(threadId)
+            refreshMessages()
+            refreshConversations()
+        } else {
+            if (context.shouldUnarchive()) {
+                context.updateConversationArchivedStatus(threadId, false)
+            }
+
+            refreshMessages()
+            refreshConversations()
+            context.showReceivedMessageNotification(
+                messageId = newMessageId,
+                isMms = false,
+                address = address,
+                senderName = senderName,
+                body = body,
+                threadId = threadId,
+                bitmap = bitmap
+            )
+        }
     }
 }
