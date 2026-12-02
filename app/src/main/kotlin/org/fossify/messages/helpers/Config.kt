@@ -139,7 +139,6 @@ class Config(context: Context) : BaseConfig(context) {
     var isSystemArchiveSupported: Boolean
         get() = prefs.getBoolean(IS_SYSTEM_ARCHIVE_SUPPORTED, true)
         set(isSystemArchiveSupported) = prefs.edit().putBoolean(IS_SYSTEM_ARCHIVE_SUPPORTED, isSystemArchiveSupported).apply()
-            .apply()
 
     var customNotifications: Set<String>
         get() = prefs.getStringSet(CUSTOM_NOTIFICATIONS, HashSet<String>())!!
