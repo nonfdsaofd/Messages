@@ -149,7 +149,7 @@ class NotificationHelper(private val context: Context) {
             setSmallIcon(R.drawable.ic_messenger)
             setContentIntent(contentPendingIntent)
             priority = NotificationCompat.PRIORITY_MAX
-            setDefaults(Notification.DEFAULT_LIGHTS)
+            setDefaults(Notification.DEFAULT_LIGHTS or Notification.DEFAULT_VIBRATE)
             setCategory(Notification.CATEGORY_MESSAGE)
             setAutoCancel(true)
             setOnlyAlertOnce(alertOnlyOnce)

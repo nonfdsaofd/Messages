@@ -137,6 +137,7 @@ class SmsAiClassifier private constructor(private val context: Context) {
         }
 
         val probs = FloatArray(3)
+        var tfliteFailed = false
         runCatching {
             ensureInitialized()
             val inputBuf = encodeToBuffer(body)
@@ -146,6 +147,8 @@ class SmsAiClassifier private constructor(private val context: Context) {
             }
             System.arraycopy(outputArr[0], 0, probs, 0, 3)
         }.onFailure {
+            android.util.Log.e("SmsAiClassifier", "TFLite inference failed", it)
+            tfliteFailed = true
             probs[0] = 1f
         }
 
@@ -171,7 +174,7 @@ class SmsAiClassifier private constructor(private val context: Context) {
             else -> SmsCategory.NORMAL
         }
 
-        val finalCategory = if (category != SmsCategory.OTP && probs[2] >= 0.35f && otpCandidate != null) {
+        val finalCategory = if (category != SmsCategory.OTP && otpCandidate != null && (probs[2] >= 0.35f || tfliteFailed)) {
             SmsCategory.OTP
         } else {
             category
