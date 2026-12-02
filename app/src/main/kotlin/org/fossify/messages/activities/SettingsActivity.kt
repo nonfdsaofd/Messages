@@ -163,8 +163,7 @@ class SettingsActivity : SimpleActivity() {
         }
     }
 
-    private fun setupMessagesImport()
-        setupAiFiltering() {
+    private fun setupMessagesImport() {
         binding.settingsImportMessagesHolder.setOnClickListener {
             getContent.launch(messageImportFileTypes.toTypedArray())
         }
