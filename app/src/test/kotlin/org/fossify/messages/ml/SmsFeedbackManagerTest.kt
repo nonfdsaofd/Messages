@@ -25,6 +25,7 @@ class SmsFeedbackManagerTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         File(context.filesDir, "sms_feedback_dataset.jsonl").delete()
+        SmsFeedbackManager.getInstance(context).resetForTest()
         manager = SmsFeedbackManager.getInstance(context)
     }
 
@@ -66,6 +67,7 @@ class SmsFeedbackManagerTest {
             Charsets.UTF_8
         )
         manager.resetForTest()
+        manager = SmsFeedbackManager.getInstance(context)
         assertEquals(0, manager.getOverrideLabel("第一条正常样本"))
         assertEquals(1, manager.getOverrideLabel("第二条垃圾样本"))
     }
@@ -73,7 +75,7 @@ class SmsFeedbackManagerTest {
     @Test
     fun exportToUri_returnsMinusOneWhenStreamUnavailable() {
         manager.recordFeedback("10086", "导出失败测试", 0, "normal")
-        val invalidUri = Uri.parse("content://nonexistent.authority.test/missing")
+        val invalidUri = Uri.fromFile(File("/nonexistent_dir_xyz/missing.jsonl"))
         assertEquals(-1, manager.exportToUri(invalidUri))
     }
 }

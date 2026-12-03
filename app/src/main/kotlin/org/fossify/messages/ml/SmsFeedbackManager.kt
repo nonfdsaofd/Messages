@@ -101,6 +101,9 @@ class SmsFeedbackManager private constructor(private val context: Context) {
             overrideMap.clear()
             loaded = false
         }
+        synchronized(Companion) {
+            instance = null
+        }
     }
 
     fun getFeedbackCount(): Int {
