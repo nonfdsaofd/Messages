@@ -55,6 +55,15 @@ fun String.escapeSqlLikeWildcards(): String {
     return replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 }
 
+/** Returns true if the snippet contains Latin-1 high bytes (0x80..0xFF) or replacement chars typical of broken MMS snippets. */
+fun String.looksLikeMojibake(): Boolean {
+    for (ch in this) {
+        val code = ch.code
+        if (code in 0x80..0xFF || code == 0xFFFD) return true
+    }
+    return false
+}
+
 /** Repairs UTF-8 text that was mistakenly decoded as ISO-8859-1 (common in Android Threads.SNIPPET for MMS). */
 fun String.fixUtf8Mojibake(): String {
     if (isEmpty()) return this
@@ -68,8 +77,8 @@ fun String.fixUtf8Mojibake(): String {
     return try {
         val bytes = toByteArray(Charsets.ISO_8859_1)
         val decoder = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE)
         decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
     } catch (_: Exception) {
         this

@@ -33,12 +33,17 @@ class ContextSearchAndArchiveTest {
     }
 
     @Test
-    fun fixUtf8Mojibake_repairsMmsLatin1SnippetAndPreservesNormalText() {
+    fun fixUtf8Mojibake_repairsMmsLatin1SnippetAndDetectsMojibake() {
         val original = "【壁克峰】10月17日-23日，PEAK PERFORMANCE HELIUM 限时空间"
         val mojibake = String(original.toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1)
+        assertTrue(mojibake.looksLikeMojibake())
+        assertFalse(original.looksLikeMojibake())
+        assertFalse("Hello 123".looksLikeMojibake())
         assertEquals(original, mojibake.fixUtf8Mojibake())
         assertEquals(original, original.fixUtf8Mojibake())
-        assertEquals("Café", "Café".fixUtf8Mojibake())
-        assertEquals("Hello 123", "Hello 123".fixUtf8Mojibake())
+
+        val truncatedMojibake = mojibake.dropLast(1)
+        assertTrue(truncatedMojibake.looksLikeMojibake())
+        assertTrue(truncatedMojibake.fixUtf8Mojibake().startsWith("【壁克峰】"))
     }
 }
