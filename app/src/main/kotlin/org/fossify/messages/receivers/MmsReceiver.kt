@@ -17,9 +17,11 @@ import org.fossify.messages.extensions.getMMS
 import org.fossify.messages.extensions.getLatestMMS
 import org.fossify.messages.extensions.getNameFromAddress
 import org.fossify.messages.extensions.insertOrUpdateConversation
+import org.fossify.messages.extensions.markThreadMessagesRead
 import org.fossify.messages.extensions.shouldUnarchive
 import org.fossify.messages.extensions.showReceivedMessageNotification
 import org.fossify.messages.extensions.updateConversationArchivedStatus
+import org.fossify.messages.helpers.ReceiverUtils
 import org.fossify.messages.helpers.ReceiverUtils.isMessageFilteredOut
 import org.fossify.messages.helpers.refreshConversations
 import org.fossify.messages.helpers.refreshMessages
@@ -43,16 +45,17 @@ class MmsReceiver : MmsReceivedReceiver() {
     }
 
     override fun onMessageReceived(context: Context, messageUri: Uri?) {
+        val appContext = context.applicationContext
         val mms = if (messageUri != null) {
-            context.getMMS(messageUri)
+            appContext.getMMS(messageUri)
         } else {
-            context.getLatestMMS()
+            appContext.getLatestMMS()
         } ?: return
 
         val address = mms.getSender()?.phoneNumbers?.firstOrNull()?.normalizedNumber ?: mms.senderPhoneNumber
-        val size = context.resources.getDimension(R.dimen.notification_large_icon_size).toInt()
+        val size = appContext.resources.getDimension(R.dimen.notification_large_icon_size).toInt()
         ensureBackgroundThread {
-            handleMmsMessage(context, mms, size, address)
+            handleMmsMessage(appContext, mms, size, address)
         }
     }
 
@@ -60,23 +63,42 @@ class MmsReceiver : MmsReceivedReceiver() {
         context.showErrorToast(context.getString(R.string.couldnt_download_mms))
     }
 
-    private fun handleMmsMessage(
+    internal fun handleMmsMessage(
         context: Context,
         mms: Message,
         size: Int,
         address: String
     ) {
-        val glideBitmap = try {
-            Glide.with(context)
-                .asBitmap()
-                .load(mms.attachment!!.attachments.first().getUri())
-                .centerCrop()
-                .into(size, size)
-                .get()
-        } catch (e: Exception) {
-            null
+        val isAiSpam = ReceiverUtils.shouldArchiveAsAiSpam(context, address, mms.body)
+
+        val conversation = context.getConversations(mms.threadId).firstOrNull()
+        if (conversation != null) {
+            runCatching { context.insertOrUpdateConversation(conversation) }
         }
 
+        if (isAiSpam) {
+            context.updateConversationArchivedStatus(mms.threadId, true)
+            context.markThreadMessagesRead(mms.threadId)
+            refreshMessages()
+            refreshConversations()
+            return
+        }
+
+        val attachmentUri = mms.attachment?.attachments?.firstOrNull()?.getUri()
+        val glideBitmap = if (attachmentUri != null) {
+            try {
+                Glide.with(context)
+                    .asBitmap()
+                    .load(attachmentUri)
+                    .centerCrop()
+                    .into(size, size)
+                    .get()
+            } catch (e: Exception) {
+                null
+            }
+        } else {
+            null
+        }
 
         val senderName = context.getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true).use {
             context.getNameFromAddress(address, it)
@@ -92,8 +114,6 @@ class MmsReceiver : MmsReceivedReceiver() {
             bitmap = glideBitmap
         )
 
-        val conversation = context.getConversations(mms.threadId).firstOrNull() ?: return
-        runCatching { context.insertOrUpdateConversation(conversation) }
         if (context.shouldUnarchive()) {
             context.updateConversationArchivedStatus(mms.threadId, false)
         }

@@ -522,10 +522,17 @@ fun Context.getMmsAttachment(id: Long): MessageAttachment {
         val partId = cursor.getLongValue(Mms._ID)
         val mimetype = cursor.getStringValue(Mms.Part.CONTENT_TYPE)
         if (mimetype == "text/plain") {
-            messageAttachment.text = cursor
+            val partText = cursor
                 .getStringValue(Mms.Part.TEXT)
-                ?.take(MAX_MESSAGE_LENGTH)
                 .orEmpty()
+            if (partText.isNotEmpty()) {
+                val combined = if (messageAttachment.text.isEmpty()) {
+                    partText
+                } else {
+                    "${messageAttachment.text}\n$partText"
+                }
+                messageAttachment.text = combined.take(MAX_MESSAGE_LENGTH)
+            }
         } else if (mimetype.startsWith("image/") || mimetype.startsWith("video/")) {
             val fileUri = Uri.withAppendedPath(uri, partId.toString())
             messageAttachment.attachments.add(
