@@ -1,5 +1,4 @@
 import argparse
-import json
 import os
 import random
 from collections import Counter
@@ -8,26 +7,13 @@ import tensorflow as tf
 from sklearn.metrics import classification_report, confusion_matrix
 from sklearn.model_selection import train_test_split
 
+from sms_dataset import deduplicate_samples, load_jsonl, merge_feedback_samples
+
 SEED = 42
 MAX_LEN = 180
 MAX_VOCAB = 4500
 HASH_BUCKETS = 500
 TOTAL_VOCAB = MAX_VOCAB + HASH_BUCKETS + 2  # 0=PAD, 1..MAX_VOCAB=vocab, rest=hash buckets
-
-
-def load_jsonl(path: str):
-    rows = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            obj = json.loads(line)
-            txt = str(obj.get("text", "")).strip()
-            lbl = int(obj["label"])
-            if txt and lbl in (0, 1, 2):
-                rows.append((txt, lbl))
-    return rows
 
 
 def main():
@@ -63,56 +49,43 @@ def main():
 
     raw_samples = load_jsonl(args.base_dataset)
     print(f"Loaded base samples: {len(raw_samples)} from {args.base_dataset}")
-    labels_by_text = {}
-    original_by_text = {}
-    for text, label in raw_samples:
-        key = " ".join(text.split())
-        labels_by_text.setdefault(key, set()).add(label)
-        original_by_text.setdefault(key, text)
-    conflicts = {key for key, values in labels_by_text.items() if len(values) > 1}
-    if conflicts:
-        print(f"Warning: excluded {len(conflicts)} texts with conflicting labels")
-    samples = [(original_by_text[key], next(iter(values)))
-               for key, values in labels_by_text.items() if len(values) == 1]
+    samples, base_conflicts = deduplicate_samples(raw_samples)
+    if base_conflicts:
+        print(f"Warning: excluded {base_conflicts} base texts with conflicting labels")
     random.shuffle(samples)
     texts = [x[0] for x in samples]
     labels = np.array([x[1] for x in samples], dtype=np.int32)
     print("Deduplicated class counts (0=Normal, 1=Spam, 2=OTP):", Counter(labels))
-    train_indices, val_indices = train_test_split(
-        np.arange(len(texts)), test_size=0.15, random_state=SEED, stratify=labels
-    )
-    X_train_txt = [texts[i] for i in train_indices]
-    X_val_txt = [texts[i] for i in val_indices]
-    y_train = labels[train_indices]
-    y_val = labels[val_indices]
 
-    validation_keys = {" ".join(text.split()) for text in X_val_txt}
-    feedback_by_text = {}
-    conflicting_feedback = set()
-    validation_overlap = 0
+    class_counts = Counter(labels)
+    stratify = labels if len(class_counts) > 1 and min(class_counts.values()) >= 2 else None
+    train_indices, val_indices = train_test_split(
+        np.arange(len(texts)), test_size=0.15, random_state=SEED, stratify=stratify
+    )
+    base_train = [(texts[i], int(labels[i])) for i in train_indices]
+    validation = [(texts[i], int(labels[i])) for i in val_indices]
+
+    feedback_datasets = []
     for extra_path in args.extra_dataset:
         extra = load_jsonl(extra_path)
-        print(f"Loaded extra samples: {len(extra)} (training only, x{args.extra_weight}) from {extra_path}")
-        for text, label in extra:
-            key = " ".join(text.split())
-            if key in validation_keys:
-                validation_overlap += 1
-                continue
-            previous = feedback_by_text.get(key)
-            if previous is not None and previous[1] != label:
-                conflicting_feedback.add(key)
-            else:
-                feedback_by_text[key] = (text, label)
-    for key in conflicting_feedback:
-        feedback_by_text.pop(key, None)
-    if validation_overlap:
-        print(f"Skipped {validation_overlap} feedback rows overlapping validation texts")
-    if conflicting_feedback:
-        print(f"Skipped {len(conflicting_feedback)} feedback texts with conflicting labels")
-    weighted_feedback = list(feedback_by_text.values()) * max(1, args.extra_weight)
-    X_train_txt.extend(text for text, _ in weighted_feedback)
-    if weighted_feedback:
-        y_train = np.concatenate((y_train, np.array([label for _, label in weighted_feedback], dtype=np.int32)))
+        print(f"Loaded valid extra samples: {len(extra)} from {extra_path}")
+        feedback_datasets.append(extra)
+
+    merged_train, feedback_stats = merge_feedback_samples(
+        base_train, validation, feedback_datasets, extra_weight=args.extra_weight
+    )
+    print(
+        "Feedback merge: "
+        f"accepted={feedback_stats['accepted_feedback']}, "
+        f"overrode_base={feedback_stats['overridden_base']}, "
+        f"skipped_validation_overlap={feedback_stats['validation_overlap']}, "
+        f"skipped_conflicts={feedback_stats['conflicting_feedback']}, "
+        f"weight=x{max(1, args.extra_weight)}"
+    )
+    X_train_txt = [text for text, _ in merged_train]
+    y_train = np.array([label for _, label in merged_train], dtype=np.int32)
+    X_val_txt = [text for text, _ in validation]
+    y_val = np.array([label for _, label in validation], dtype=np.int32)
 
     char_counter = Counter()
     for t in X_train_txt:

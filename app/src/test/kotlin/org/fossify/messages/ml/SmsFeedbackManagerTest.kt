@@ -41,8 +41,8 @@ class SmsFeedbackManagerTest {
 
     @Test
     fun recordAndDeduplicateFeedback_andExportJsonl() {
-        manager.recordFeedback("10691234", "【推广】 点击领取优惠券", 1, "normal")
-        manager.recordFeedback("10691234", "【推广】  点击领取优惠券 ", 0, "spam")
+        assertTrue(manager.recordFeedback("10691234", "【推广】 点击领取优惠券", 1, "normal"))
+        assertTrue(manager.recordFeedback("10691234", "【推广】  点击领取优惠券 ", 0, "spam"))
 
         assertEquals(0, manager.getOverrideLabel("【推广】 点击领取优惠券"))
         assertNull(manager.getOverrideLabel("不存在的短信内容"))
@@ -57,6 +57,21 @@ class SmsFeedbackManagerTest {
         assertEquals(1, matching.size)
         assertEquals(0, matching.first().getInt("label"))
         assertEquals("normal", matching.first().getString("label_name"))
+    }
+
+
+    @Test
+    fun feedbackNormalization_handlesCanonicallyEquivalentUnicode() {
+        assertTrue(manager.recordFeedback("10086", "Cafe\u0301 通知", 1, "normal"))
+        assertEquals(1, manager.getOverrideLabel("Café 通知"))
+    }
+
+    @Test
+    fun recordFeedback_reloadsLastLabelAfterManagerRecreation() {
+        assertTrue(manager.recordFeedback("10086", "持久化反馈样本", 1, "normal"))
+        manager.resetForTest()
+        manager = SmsFeedbackManager.getInstance(context)
+        assertEquals(1, manager.getOverrideLabel("持久化反馈样本"))
     }
 
     @Test

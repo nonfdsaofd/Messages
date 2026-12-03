@@ -85,7 +85,6 @@ import org.fossify.messages.helpers.setupDocumentPreview
 import org.fossify.messages.helpers.setupVCardPreview
 import org.fossify.messages.models.Attachment
 import org.fossify.commons.extensions.toast
-import org.fossify.messages.extensions.updateConversationArchivedStatus
 import org.fossify.messages.helpers.refreshConversations
 import org.fossify.messages.ml.SmsAiClassifier
 import org.fossify.messages.ml.SmsCategory
@@ -700,35 +699,48 @@ class ThreadAdapter(
     private fun markSelectedMessagesForAi(label: Int) {
         val selectedMessages = getSelectedItems().filterIsInstance<Message>()
         if (selectedMessages.isEmpty()) return
+        val messagesWithText = selectedMessages.filter { it.body.isNotBlank() }
+        if (messagesWithText.isEmpty()) return
+
         val classifier = SmsAiClassifier.getInstance(activity)
         val feedback = SmsFeedbackManager.getInstance(activity)
         ensureBackgroundThread {
-            selectedMessages.forEach { msg ->
-                if (msg.body.isNotBlank()) {
-                    val pred = SmsFeedbackManager.labelToName(classifier.classify(msg.body).category.id)
-                    feedback.recordFeedback(msg.senderPhoneNumber, msg.body, label, pred)
-                }
-                if (label == 1) {
-                    activity.updateConversationArchivedStatus(msg.threadId, true)
-                } else if (label == 0) {
-                    activity.updateConversationArchivedStatus(msg.threadId, false)
+            var savedSamples = 0
+            var failedSamples = 0
+            messagesWithText.forEach { msg ->
+                val prediction = SmsFeedbackManager.labelToName(classifier.classify(msg.body).category.id)
+                if (feedback.recordFeedback(msg.senderPhoneNumber, msg.body, label, prediction)) {
+                    savedSamples++
+                } else {
+                    failedSamples++
                 }
             }
+
+            // Manual classification is training feedback only. Conversation archiving is a
+            // separate user action, so labeling one message must not move the entire thread.
+
             if (label == 2) {
-                val code = classifier.extractOtpCode(selectedMessages.first().body)
+                val code = messagesWithText.firstNotNullOfOrNull { classifier.extractOtpCode(it.body) }
                 if (code != null) {
-                    activity.runOnUiThread {
-                        activity.copyToClipboard(code)
+                    activity.runOnUiThread { activity.copyToClipboard(code) }
+                }
+            }
+
+            activity.runOnUiThread {
+                when {
+                    failedSamples > 0 && savedSamples == 0 -> activity.toast(R.string.ai_feedback_save_failed)
+                    failedSamples > 0 -> activity.toast(
+                        activity.getString(R.string.ai_feedback_save_partial, savedSamples, failedSamples)
+                    )
+                    else -> {
+                        val toastRes = when (label) {
+                            1 -> R.string.ai_feedback_spam_saved
+                            2 -> R.string.marked_as_otp
+                            else -> R.string.marked_as_normal
+                        }
+                        activity.toast(toastRes)
                     }
                 }
-            }
-            activity.runOnUiThread {
-                val toastRes = when (label) {
-                    1 -> R.string.marked_as_spam
-                    2 -> R.string.marked_as_otp
-                    else -> R.string.marked_as_normal
-                }
-                activity.toast(toastRes)
                 refreshConversations()
                 notifyDataSetChanged()
                 finishActMode()

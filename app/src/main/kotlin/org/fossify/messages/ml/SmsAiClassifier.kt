@@ -1,5 +1,6 @@
 package org.fossify.messages.ml
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.util.LruCache
 import org.tensorflow.lite.Interpreter
@@ -33,6 +34,8 @@ class SmsAiClassifier private constructor(private val context: Context) {
         private const val MAX_VOCAB = 4500
         private const val HASH_BUCKETS = 500
 
+        // This singleton is constructed with context.applicationContext, never an Activity.
+        @field:SuppressLint("StaticFieldLeak")
         @Volatile
         private var instance: SmsAiClassifier? = null
 

@@ -207,4 +207,7 @@
     <string name="test_ai_classifier_summary">Enter sample SMS text to preview Normal/Spam/OTP probabilities</string>
     <string name="test_ai_input_hint">Paste or enter SMS text to test...</string>
     <string name="test_ai_run">Test</string>
+    <string name="ai_feedback_save_failed">Unable to save AI feedback samples</string>
+    <string name="ai_feedback_save_partial">Saved %1$d samples; failed to save %2$d</string>
+    <string name="ai_feedback_spam_saved">Saved as a spam training sample. Archive the conversation separately to hide it.</string>
 </resources>

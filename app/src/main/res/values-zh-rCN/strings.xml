@@ -183,4 +183,7 @@
     <string name="test_ai_classifier_summary">输入或粘贴短信文本，实时查看三分类概率与验证码提取</string>
     <string name="test_ai_input_hint">请粘贴或输入要测试的短信内容...</string>
     <string name="test_ai_run">开始识别</string>
+    <string name="ai_feedback_save_failed">AI 反馈样本保存失败</string>
+    <string name="ai_feedback_save_partial">已保存 %1$d 条样本，另有 %2$d 条保存失败</string>
+    <string name="ai_feedback_spam_saved">已保存垃圾短信纠错样本。如需立即隐藏整个会话，请另外使用“归档”。</string>
 </resources>

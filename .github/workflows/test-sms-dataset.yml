@@ -1,0 +1,24 @@
+name: SMS feedback dataset tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ml/**"
+      - ".github/workflows/test-sms-dataset.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "ml/**"
+      - ".github/workflows/test-sms-dataset.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run SMS dataset tests
+        run: python -m unittest discover -s ml -p "test_*.py" -v

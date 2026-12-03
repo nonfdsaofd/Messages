@@ -42,3 +42,19 @@ Make the switch to Fossify Messages and experience messaging the way it should b
 <img alt="App image" src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_en-US.png" width="30%">
 </div>
 
+
+
+## AI SMS feedback and retraining
+
+The optional on-device SMS classifier supports three labels: normal (0), spam (1), and OTP (2). In a conversation, select one or more messages and use **Mark as spam**, **Mark as normal**, or **Mark as OTP**. These corrections are saved locally as `sms_feedback_dataset.jsonl`; the sender is kept as metadata, while the classifier's override key is the normalized message body because the model input is the body alone. OTP codes are copied when a selected message contains a recognizable code.
+
+To export your corrections, open **Settings → Export AI feedback dataset** and save the JSONL file. Copy it to `ml/datasets/` in your checkout, then run:
+
+```bash
+python -m pip install -r ml/requirements.txt
+python -m unittest discover -s ml -p 'test_*.py'
+python ml/train_sms_model.py --extra-dataset ml/datasets/my_feedback.jsonl --extra-weight 3
+python ml/verify_model.py
+```
+
+You can pass `--extra-dataset` more than once to merge multiple exports. Human labels replace matching base-training labels, feedback records that overlap the held-out validation set are excluded, conflicting feedback records are skipped, and malformed JSONL lines are reported and ignored. The training script writes the updated TFLite model and vocabulary into the app assets directory. Review validation metrics before shipping a retrained model; more feedback does not automatically guarantee better accuracy.
