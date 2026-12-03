@@ -2,6 +2,7 @@ package org.fossify.messages.extensions
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,5 +30,15 @@ class ContextSearchAndArchiveTest {
         val (rows, hasMore) = context.searchSystemSmsPage("验证码", limit = 50)
         assertTrue(rows.isEmpty())
         assertFalse(hasMore)
+    }
+
+    @Test
+    fun fixUtf8Mojibake_repairsMmsLatin1SnippetAndPreservesNormalText() {
+        val original = "【壁克峰】10月17日-23日，PEAK PERFORMANCE HELIUM 限时空间"
+        val mojibake = String(original.toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1)
+        assertEquals(original, mojibake.fixUtf8Mojibake())
+        assertEquals(original, original.fixUtf8Mojibake())
+        assertEquals("Café", "Café".fixUtf8Mojibake())
+        assertEquals("Hello 123", "Hello 123".fixUtf8Mojibake())
     }
 }

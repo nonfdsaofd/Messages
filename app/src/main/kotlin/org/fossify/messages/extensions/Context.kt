@@ -394,7 +394,7 @@ fun Context.getConversations(
             sortOrder
         ) { cursor ->
             val id = cursor.getLongValue(Threads._ID)
-            var snippet = cursor.getStringValue(Threads.SNIPPET) ?: ""
+            var snippet = (cursor.getStringValue(Threads.SNIPPET) ?: "").fixUtf8Mojibake()
             if (snippet.isEmpty()) {
                 snippet = getThreadSnippet(id)
             }

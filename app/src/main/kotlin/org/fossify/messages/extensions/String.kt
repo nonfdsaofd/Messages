@@ -54,3 +54,24 @@ fun String.isPlainTextMimeType(): Boolean {
 fun String.escapeSqlLikeWildcards(): String {
     return replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 }
+
+/** Repairs UTF-8 text that was mistakenly decoded as ISO-8859-1 (common in Android Threads.SNIPPET for MMS). */
+fun String.fixUtf8Mojibake(): String {
+    if (isEmpty()) return this
+    var hasHighLatin1 = false
+    for (ch in this) {
+        val code = ch.code
+        if (code > 0xFF) return this
+        if (code >= 0x80) hasHighLatin1 = true
+    }
+    if (!hasHighLatin1) return this
+    return try {
+        val bytes = toByteArray(Charsets.ISO_8859_1)
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+        decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+    } catch (_: Exception) {
+        this
+    }
+}
