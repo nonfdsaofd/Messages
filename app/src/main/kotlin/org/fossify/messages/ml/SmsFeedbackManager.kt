@@ -96,6 +96,13 @@ class SmsFeedbackManager private constructor(private val context: Context) {
         }
     }
 
+    internal fun resetForTest() {
+        synchronized(lock) {
+            overrideMap.clear()
+            loaded = false
+        }
+    }
+
     fun getFeedbackCount(): Int {
         ensureLoaded()
         synchronized(lock) {
@@ -108,11 +115,13 @@ class SmsFeedbackManager private constructor(private val context: Context) {
         synchronized(lock) {
             val file = feedbackFile()
             val content = if (file.exists()) file.readText(Charsets.UTF_8) else ""
-            val output = context.contentResolver.openOutputStream(uri) ?: return -1
-            output.use { out ->
-                out.write(content.toByteArray(Charsets.UTF_8))
-            }
-            return overrideMap.size
+            return runCatching {
+                val output = context.contentResolver.openOutputStream(uri) ?: return -1
+                output.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                }
+                overrideMap.size
+            }.getOrElse { -1 }
         }
     }
 }

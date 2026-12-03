@@ -168,6 +168,7 @@
     <string name="enable_ai_otp">启用 AI 验证码识别与一键复制</string>
     <string name="export_ai_dataset">导出 AI 标注数据集（用于增强训练）</string>
     <string name="ai_dataset_count">已标注 %d 条反馈样本</string>
+    <string name="ai_dataset_export_failed">无法导出 AI 反馈数据集</string>
     <string name="ai_dataset_exported">已导出 %d 条标注样本</string>
     <string name="ai_dataset_empty">暂无标注样本，长按任意短信即可标记漏网之鱼</string>
     <string name="copy_otp">一键复制验证码: %s</string>

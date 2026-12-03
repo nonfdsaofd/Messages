@@ -96,11 +96,13 @@ class SmsAiClassifier private constructor(private val context: Context) {
 
     private fun loadModelFile(): MappedByteBuffer {
         return context.assets.openFd(MODEL_FILE).use { afd ->
-            FileInputStream(afd.fileDescriptor).channel.map(
-                FileChannel.MapMode.READ_ONLY,
-                afd.startOffset,
-                afd.declaredLength
-            )
+            FileInputStream(afd.fileDescriptor).use { fis ->
+                fis.channel.map(
+                    FileChannel.MapMode.READ_ONLY,
+                    afd.startOffset,
+                    afd.declaredLength
+                )
+            }
         }
     }
 

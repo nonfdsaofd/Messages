@@ -144,6 +144,16 @@ class MessagesDatabaseTest {
         db.MessagesDao().insertOrUpdate(baseMessage.copy(id = 302L, body = "AX1"))
         val messageQuery = "%${"A_1".escapeSqlLikeWildcards()}%"
         assertEquals(listOf(301L), db.MessagesDao().getMessagesWithText(messageQuery).map { it.id })
+
+        db.MessagesDao().insertOrUpdate(baseMessage.copy(id = 303L, body = "100%off"))
+        db.MessagesDao().insertOrUpdate(baseMessage.copy(id = 304L, body = "100off"))
+        val pctQuery = "%${"100%".escapeSqlLikeWildcards()}%"
+        assertEquals(listOf(303L), db.MessagesDao().getMessagesWithText(pctQuery).map { it.id })
+
+        db.MessagesDao().insertOrUpdate(baseMessage.copy(id = 305L, body = "path\\file"))
+        db.MessagesDao().insertOrUpdate(baseMessage.copy(id = 306L, body = "pathfile"))
+        val slashQuery = "%${"path\\".escapeSqlLikeWildcards()}%"
+        assertEquals(listOf(305L), db.MessagesDao().getMessagesWithText(slashQuery).map { it.id })
     }
 
 }
