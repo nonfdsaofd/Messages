@@ -1,13 +1,7 @@
 package org.fossify.messages.ml
 
 import android.content.Context
-import android.content.ContentProvider
-import android.content.ContentValues
-import android.database.Cursor
 import android.net.Uri
-import android.os.ParcelFileDescriptor
-import org.robolectric.Robolectric
-import java.io.FileNotFoundException
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -17,8 +11,11 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -78,23 +75,18 @@ class SmsFeedbackManagerTest {
         assertEquals(1, manager.getOverrideLabel("第二条垃圾样本"))
     }
 
-    class FailingExportProvider : ContentProvider() {
-        override fun onCreate() = true
-        override fun query(u: Uri, p: Array<out String>?, s: String?, sa: Array<out String>?, so: String?): Cursor? = null
-        override fun getType(u: Uri): String? = null
-        override fun insert(u: Uri, v: ContentValues?): Uri? = null
-        override fun delete(u: Uri, s: String?, sa: Array<out String>?): Int = 0
-        override fun update(u: Uri, v: ContentValues?, s: String?, sa: Array<out String>?): Int = 0
-        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-            throw FileNotFoundException("Simulated export failure")
-        }
-    }
-
     @Test
-    fun exportToUri_returnsMinusOneWhenStreamUnavailable() {
-        Robolectric.setupContentProvider(FailingExportProvider::class.java, "test.failing.provider")
+    fun exportToUri_returnsMinusOneWhenWriteFails() {
         manager.recordFeedback("10086", "导出失败测试", 0, "normal")
         val failingUri = Uri.parse("content://test.failing.provider/export.jsonl")
+        Shadows.shadowOf(context.contentResolver).registerOutputStream(
+            failingUri,
+            object : OutputStream() {
+                override fun write(b: Int) {
+                    throw IOException("Simulated write failure")
+                }
+            }
+        )
         assertEquals(-1, manager.exportToUri(failingUri))
     }
 }
