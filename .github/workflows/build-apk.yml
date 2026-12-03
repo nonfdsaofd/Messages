@@ -9,6 +9,8 @@ on:
         default: "1.10.4"
         type: string
   push:
+    branches:
+      - main
     tags:
       - "[0-9]*"
 
@@ -97,6 +99,7 @@ jobs:
           retention-days: 30
 
       - name: Create GitHub Release and attach APK
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag_name || github.ref_name }}
