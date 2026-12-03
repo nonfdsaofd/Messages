@@ -1,7 +1,13 @@
 package org.fossify.messages.ml
 
 import android.content.Context
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import org.robolectric.Robolectric
+import java.io.FileNotFoundException
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -72,10 +78,23 @@ class SmsFeedbackManagerTest {
         assertEquals(1, manager.getOverrideLabel("第二条垃圾样本"))
     }
 
+    class FailingExportProvider : ContentProvider() {
+        override fun onCreate() = true
+        override fun query(u: Uri, p: Array<out String>?, s: String?, sa: Array<out String>?, so: String?): Cursor? = null
+        override fun getType(u: Uri): String? = null
+        override fun insert(u: Uri, v: ContentValues?): Uri? = null
+        override fun delete(u: Uri, s: String?, sa: Array<out String>?): Int = 0
+        override fun update(u: Uri, v: ContentValues?, s: String?, sa: Array<out String>?): Int = 0
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            throw FileNotFoundException("Simulated export failure")
+        }
+    }
+
     @Test
     fun exportToUri_returnsMinusOneWhenStreamUnavailable() {
+        Robolectric.setupContentProvider(FailingExportProvider::class.java, "test.failing.provider")
         manager.recordFeedback("10086", "导出失败测试", 0, "normal")
-        val invalidUri = Uri.fromFile(File("/nonexistent_dir_xyz/missing.jsonl"))
-        assertEquals(-1, manager.exportToUri(invalidUri))
+        val failingUri = Uri.parse("content://test.failing.provider/export.jsonl")
+        assertEquals(-1, manager.exportToUri(failingUri))
     }
 }
