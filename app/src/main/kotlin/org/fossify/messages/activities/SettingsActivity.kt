@@ -89,6 +89,8 @@ class SettingsActivity : SimpleActivity() {
                     val count = SmsFeedbackManager.getInstance(this).exportToUri(uri)
                     runOnUiThread {
                         if (count >= 0) {
+                            config.lastAiFeedbackExportTimestamp = System.currentTimeMillis()
+                            setupAiFiltering()
                             toast(getString(R.string.ai_dataset_exported, count))
                         } else {
                             toast(R.string.ai_dataset_export_failed)
@@ -498,8 +500,23 @@ class SettingsActivity : SimpleActivity() {
             config.enableAiOtp = binding.settingsEnableAiOtp.isChecked
         }
 
-        val count = SmsFeedbackManager.getInstance(this).getFeedbackCount()
-        binding.settingsExportAiDatasetCount.text = getString(R.string.ai_dataset_count, count)
+        val feedbackManager = SmsFeedbackManager.getInstance(this)
+        val count = feedbackManager.getFeedbackCount()
+        val lastExportTs = config.lastAiFeedbackExportTimestamp
+        val newSinceExport = feedbackManager.getNewCountSince(lastExportTs)
+        binding.settingsManageAiFeedbackSummary.text = if (count == 0) {
+            getString(R.string.manage_ai_feedback_empty_summary)
+        } else {
+            getString(R.string.manage_ai_feedback_summary, count)
+        }
+        binding.settingsManageAiFeedbackHolder.setOnClickListener {
+            startActivity(Intent(this, ManageAiFeedbackActivity::class.java))
+        }
+        binding.settingsExportAiDatasetCount.text = if (lastExportTs > 0L) {
+            getString(R.string.ai_dataset_count_since_export, count, newSinceExport)
+        } else {
+            getString(R.string.ai_dataset_count, count)
+        }
         binding.settingsExportAiDatasetHolder.setOnClickListener {
             val currentCount = SmsFeedbackManager.getInstance(this).getFeedbackCount()
             if (currentCount == 0) {

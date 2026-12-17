@@ -143,6 +143,9 @@ class ThreadAdapter(
             findItem(R.id.cab_mark_spam).isVisible = hasText
             findItem(R.id.cab_mark_otp).isVisible = hasText
             findItem(R.id.cab_mark_normal).isVisible = hasText
+            val feedbackManager = SmsFeedbackManager.getInstance(activity)
+            val hasAiLabel = selectedMessages.any { it.body.isNotBlank() && feedbackManager.getOverrideLabel(it.body) != null }
+            findItem(R.id.cab_unmark_ai).isVisible = hasAiLabel
         }
     }
 
@@ -164,6 +167,7 @@ class ThreadAdapter(
             R.id.cab_mark_spam -> markSelectedMessagesForAi(1)
             R.id.cab_mark_otp -> markSelectedMessagesForAi(2)
             R.id.cab_mark_normal -> markSelectedMessagesForAi(0)
+            R.id.cab_unmark_ai -> unmarkSelectedMessagesForAi()
         }
     }
 
@@ -407,6 +411,25 @@ class ThreadAdapter(
                             }
                         }
                     }
+                }
+            }
+            threadMessageAiLabel.apply {
+                val overrideLabel = if (message.body.isNotBlank()) {
+                    SmsFeedbackManager.getInstance(activity).getOverrideLabel(message.body)
+                } else {
+                    null
+                }
+                if (overrideLabel != null) {
+                    val (labelRes, labelColor) = when (overrideLabel) {
+                        1 -> R.string.ai_badge_spam to Color.parseColor("#D32F2F")
+                        2 -> R.string.ai_badge_otp to activity.getProperPrimaryColor()
+                        else -> R.string.ai_badge_normal to Color.parseColor("#2E7D32")
+                    }
+                    text = activity.getString(labelRes)
+                    setTextColor(labelColor)
+                    beVisible()
+                } else {
+                    beGone()
                 }
             }
             threadMessageBody.apply {
@@ -740,6 +763,29 @@ class ThreadAdapter(
                         }
                         activity.toast(toastRes)
                     }
+                }
+                refreshConversations()
+                notifyDataSetChanged()
+                finishActMode()
+            }
+        }
+    }
+
+    private fun unmarkSelectedMessagesForAi() {
+        val selectedBodies = getSelectedItems()
+            .filterIsInstance<Message>()
+            .map { it.body }
+            .filter { it.isNotBlank() }
+        if (selectedBodies.isEmpty()) return
+
+        ensureBackgroundThread {
+            val feedbackManager = SmsFeedbackManager.getInstance(activity)
+            val classifier = SmsAiClassifier.getInstance(activity)
+            val removedCount = feedbackManager.removeFeedbackBatch(selectedBodies)
+            selectedBodies.forEach { classifier.invalidateCache(it) }
+            activity.runOnUiThread {
+                if (removedCount > 0) {
+                    activity.toast(activity.getString(R.string.ai_label_removed, removedCount))
                 }
                 refreshConversations()
                 notifyDataSetChanged()

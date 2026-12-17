@@ -186,4 +186,26 @@
     <string name="ai_feedback_save_failed">AI 反馈样本保存失败</string>
     <string name="ai_feedback_save_partial">已保存 %1$d 条样本，另有 %2$d 条保存失败</string>
     <string name="ai_feedback_spam_saved">已保存垃圾短信纠错样本。如需立即隐藏整个会话，请另外使用“归档”。</string>
+    <string name="manage_ai_feedback">管理 AI 标注样本</string>
+    <string name="manage_ai_feedback_summary">已保存 %d 条样本 · 点击查看、改标或删除</string>
+    <string name="manage_ai_feedback_empty_summary">暂无已标注样本</string>
+    <string name="ai_dataset_count_since_export">已标注 %1$d 条（上次导出后新增 %2$d 条）</string>
+    <string name="ai_badge_spam">已标·垃圾</string>
+    <string name="ai_badge_otp">已标·验证码</string>
+    <string name="ai_badge_normal">已标·正常</string>
+    <string name="unmark_ai_label">取消 AI 标注</string>
+    <string name="ai_label_removed">已取消 %d 条短信的 AI 标注</string>
+    <string name="ai_filter_all">全部</string>
+    <string name="ai_filter_normal">正常</string>
+    <string name="ai_filter_spam">垃圾</string>
+    <string name="ai_filter_otp">验证码</string>
+    <string name="ai_feedback_empty_filter">当前分类下暂无标注样本</string>
+    <string name="ai_feedback_relabel_title">修改标注分类</string>
+    <string name="ai_feedback_relabel_done">已更新标注</string>
+    <string name="ai_feedback_deleted">已删除该条标注</string>
+    <string name="ai_feedback_undo">撤销</string>
+    <string name="ai_feedback_clear_all">清空全部标注</string>
+    <string name="ai_feedback_clear_all_confirm">确定要清空所有已保存的 AI 标注吗？（不会删除手机里的短信本身）</string>
+    <string name="ai_feedback_cleared">已清空全部 AI 标注</string>
+    <string name="ai_feedback_delete">删除</string>
 </resources>

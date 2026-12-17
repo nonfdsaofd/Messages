@@ -210,4 +210,26 @@
     <string name="ai_feedback_save_failed">Unable to save AI feedback samples</string>
     <string name="ai_feedback_save_partial">Saved %1$d samples; failed to save %2$d</string>
     <string name="ai_feedback_spam_saved">Saved as a spam training sample. Archive the conversation separately to hide it.</string>
+    <string name="manage_ai_feedback">Manage AI feedback samples</string>
+    <string name="manage_ai_feedback_summary">%d labeled samples · tap to view, relabel or delete</string>
+    <string name="manage_ai_feedback_empty_summary">No labeled samples yet</string>
+    <string name="ai_dataset_count_since_export">%1$d labeled samples saved (%2$d new since last export)</string>
+    <string name="ai_badge_spam">Labeled · Spam</string>
+    <string name="ai_badge_otp">Labeled · OTP</string>
+    <string name="ai_badge_normal">Labeled · Normal</string>
+    <string name="unmark_ai_label">Remove AI label</string>
+    <string name="ai_label_removed">Removed AI label from %d message(s)</string>
+    <string name="ai_filter_all">All</string>
+    <string name="ai_filter_normal">Normal</string>
+    <string name="ai_filter_spam">Spam</string>
+    <string name="ai_filter_otp">OTP</string>
+    <string name="ai_feedback_empty_filter">No samples in this category</string>
+    <string name="ai_feedback_relabel_title">Change label</string>
+    <string name="ai_feedback_relabel_done">Updated label</string>
+    <string name="ai_feedback_deleted">Deleted label</string>
+    <string name="ai_feedback_undo">Undo</string>
+    <string name="ai_feedback_clear_all">Clear all labels</string>
+    <string name="ai_feedback_clear_all_confirm">Delete all saved AI feedback labels? This will not delete any SMS messages.</string>
+    <string name="ai_feedback_cleared">All AI labels cleared</string>
+    <string name="ai_feedback_delete">Delete</string>
 </resources>

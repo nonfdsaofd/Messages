@@ -160,6 +160,13 @@
             android:label="@string/conversation_details"
             android:parentActivityName=".activities.ThreadActivity" />
 
+        <activity
+            android:name=".activities.ManageAiFeedbackActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/manage_ai_feedback"
+            android:parentActivityName=".activities.SettingsActivity" />
+
         <service
             android:name=".services.HeadlessSmsSendService"
             android:exported="true"
