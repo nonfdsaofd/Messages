@@ -46,13 +46,13 @@ Read this file first to orient yourself without scanning the entire tree. For st
   - `RETRAIN_GUIDE.md`: **Full runbook for feedback sanitization, retraining, model comparison baseline, and CI APK builds.**
   - `datasets/base_dataset.jsonl` (30,309 base samples)
   - `datasets/sanitized_feedback.jsonl` (sanitized full-export human feedback dataset; overwrite on each export, never commit raw PII)
-  - `sms_dataset.py`: Shared text normalization, JSONL loader, deduplication, feedback merging.
-  - `train_sms_model.py`: Char-CNN model training + float32 TFLite export + `vocab.txt` generation.
+  - `sms_dataset.py`: Shared text normalization, JSONL loader, deduplication, feedback collection & pre-split exclusion helpers.
+  - `train_sms_model.py`: Char-CNN model training (`extra_weight=1`, `epochs=20`, `MacroF1EarlyStopping(patience=5, min_delta=1e-4)`) + float32 TFLite export + post-export TFLite evaluation.
   - `verify_model.py`: TFLite op-version check + inference smoke test.
-  - `test_sms_dataset.py`: Unit tests for dataset loading/normalization/merging.
+  - `test_sms_dataset.py`: Unit tests for dataset loading/normalization/deduplication/splitting/merging.
 - **`.github/workflows/`**:
   - `build-apk.yml`: CI tests + signed `fossRelease` APK artifact (`signed-foss-release-apk`) + tag/dispatch Release.
-  - `retrain-sms-model.yml`: Retrains model from `ml/datasets/sanitized_feedback.jsonl`, runs `verify_model.py`, commits `.tflite` & `vocab.txt` via `github-actions[bot]`, and builds signed APK.
+  - `retrain-sms-model.yml`: Retrains model from `ml/datasets/sanitized_feedback.jsonl` (default `extra_weight=1`, `epochs=20`), runs `verify_model.py`, commits `.tflite` & `vocab.txt` via `github-actions[bot]`, and builds signed APK.
   - `test-sms-dataset.yml`, `pr.yml`, `release.yml`, etc.
 
 ---
@@ -80,7 +80,7 @@ Read this file first to orient yourself without scanning the entire tree. For st
   - `ManageAiFeedbackActivity` provides filtering, tap-to-relabel, delete with Undo, clear all, and full JSONL export.
 - **Retraining (see [`ml/RETRAIN_GUIDE.md`](ml/RETRAIN_GUIDE.md))**:
   - Phone is the single source of truth: always export **full** `sms_feedback_dataset.jsonl`, **sanitize PII** (drop `sender`/`timestamp`, redact names/phones/OTPs/link tokens), and **overwrite** `ml/datasets/sanitized_feedback.jsonl`.
-  - Trigger `.github/workflows/retrain-sms-model.yml` (default `extra_weight=2`) to train, verify, auto-commit binary `.tflite` & `vocab.txt`, and build the signed APK. (Do not attempt to upload binary `.tflite` through text-only GitHub APIs/MCP.)
+  - Trigger `.github/workflows/retrain-sms-model.yml` (default `extra_weight=1`, `epochs=20`) to train with pre-split feedback exclusion + `MacroF1EarlyStopping(patience=5, min_delta=1e-4)`, evaluate the exported `.tflite`, verify, auto-commit binary `.tflite` & `vocab.txt`, and build the signed APK. (Do not attempt to upload binary `.tflite` through text-only GitHub APIs/MCP.)
 
 ### C. System Compatibility & Performance Fixes
 - **Room Archive Fallback (`Context.updateConversationArchivedStatus`)**: Devices missing the `archived` column in `Telephony.Threads` throw `SQLiteException("no such column: archived")`; the app catches this, persists `config.isSystemArchiveSupported = false`, and uses local Room `conversations` table state instead.
@@ -108,7 +108,7 @@ python -m unittest discover -s ml -p "test_*.py" -v
 
 # Retrain & verify TFLite model (outputs to app/src/main/assets/)
 python -m pip install -r ml/requirements.txt
-python ml/train_sms_model.py --extra-dataset ml/datasets/sanitized_feedback.jsonl --extra-weight 2
+python ml/train_sms_model.py --extra-dataset ml/datasets/sanitized_feedback.jsonl --extra-weight 1 --epochs 20
 python ml/verify_model.py
 ```
 

@@ -65,11 +65,58 @@ def deduplicate_samples(samples: Iterable[tuple[str, int]]) -> tuple[list[tuple[
     return deduplicated, len(conflicts)
 
 
+def collect_feedback_samples(
+    feedback_datasets: Iterable[Iterable[tuple[str, int]]],
+) -> tuple[list[tuple[str, int]], dict[str, int]]:
+    """Deduplicate feedback exports and drop texts with contradictory labels."""
+    feedback_by_text: dict[str, tuple[str, int]] = {}
+    conflicting_feedback: set[str] = set()
+
+    for dataset in feedback_datasets:
+        for text, label in dataset:
+            key = normalize_sms_text(text)
+            if not key or label not in VALID_LABELS:
+                continue
+            previous = feedback_by_text.get(key)
+            if previous is not None and previous[1] != label:
+                conflicting_feedback.add(key)
+            elif previous is None:
+                feedback_by_text[key] = (text, label)
+
+    for key in conflicting_feedback:
+        feedback_by_text.pop(key, None)
+
+    return list(feedback_by_text.values()), {
+        "conflicting_feedback": len(conflicting_feedback),
+        "accepted_feedback": len(feedback_by_text),
+    }
+
+
+def split_base_excluding_feedback(
+    base_samples: Iterable[tuple[str, int]],
+    feedback_samples: Iterable[tuple[str, int]],
+) -> tuple[list[tuple[str, int]], int]:
+    """Remove base rows whose normalized text appears in feedback before splitting validation.
+
+    This ensures human-labeled corrections always enter training and override old base labels
+    without leaking into the held-out validation pool.
+    """
+    feedback_keys = {normalize_sms_text(text) for text, _ in feedback_samples}
+    non_overlapping: list[tuple[str, int]] = []
+    overridden = 0
+    for row in base_samples:
+        if normalize_sms_text(row[0]) in feedback_keys:
+            overridden += 1
+        else:
+            non_overlapping.append(row)
+    return non_overlapping, overridden
+
+
 def merge_feedback_samples(
     base_training: list[tuple[str, int]],
     validation: list[tuple[str, int]],
     feedback_datasets: Iterable[Iterable[tuple[str, int]]],
-    extra_weight: int = 3,
+    extra_weight: int = 1,
 ) -> tuple[list[tuple[str, int]], dict[str, int]]:
     """Apply human labels as authoritative training labels without validation leakage.
 
@@ -78,36 +125,24 @@ def merge_feedback_samples(
     Conflicting labels across feedback files are excluded rather than training contradictory rows.
     """
     validation_keys = {normalize_sms_text(text) for text, _ in validation}
-    feedback_by_text: dict[str, tuple[str, int]] = {}
-    conflicting_feedback: set[str] = set()
+    collected, collect_stats = collect_feedback_samples(feedback_datasets)
+    accepted_feedback: list[tuple[str, int]] = []
     validation_overlap = 0
+    for text, label in collected:
+        if normalize_sms_text(text) in validation_keys:
+            validation_overlap += 1
+        else:
+            accepted_feedback.append((text, label))
 
-    for dataset in feedback_datasets:
-        for text, label in dataset:
-            key = normalize_sms_text(text)
-            if not key or label not in VALID_LABELS:
-                continue
-            if key in validation_keys:
-                validation_overlap += 1
-                continue
-            previous = feedback_by_text.get(key)
-            if previous is not None and previous[1] != label:
-                conflicting_feedback.add(key)
-            else:
-                feedback_by_text[key] = (text, label)
-
-    for key in conflicting_feedback:
-        feedback_by_text.pop(key, None)
-
-    override_keys = set(feedback_by_text)
+    override_keys = {normalize_sms_text(text) for text, _ in accepted_feedback}
     kept_base = [
         row for row in base_training if normalize_sms_text(row[0]) not in override_keys
     ]
     overridden_base = len(base_training) - len(kept_base)
-    weighted_feedback = list(feedback_by_text.values()) * max(1, int(extra_weight))
+    weighted_feedback = accepted_feedback * max(1, int(extra_weight))
     return kept_base + weighted_feedback, {
         "validation_overlap": validation_overlap,
-        "conflicting_feedback": len(conflicting_feedback),
+        "conflicting_feedback": collect_stats["conflicting_feedback"],
         "overridden_base": overridden_base,
-        "accepted_feedback": len(feedback_by_text),
+        "accepted_feedback": len(accepted_feedback),
     }

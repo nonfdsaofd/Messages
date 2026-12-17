@@ -11,12 +11,12 @@ on:
       extra_weight:
         description: Repeat factor for feedback samples
         required: true
-        default: "2"
+        default: "1"
         type: string
       epochs:
-        description: Number of training epochs
+        description: Maximum number of training epochs
         required: true
-        default: "12"
+        default: "20"
         type: string
 
 permissions:

@@ -3,7 +3,14 @@ import os
 import tempfile
 import unittest
 
-from sms_dataset import deduplicate_samples, load_jsonl, merge_feedback_samples, normalize_sms_text
+from sms_dataset import (
+    collect_feedback_samples,
+    deduplicate_samples,
+    load_jsonl,
+    merge_feedback_samples,
+    normalize_sms_text,
+    split_base_excluding_feedback,
+)
 
 
 class SmsDatasetTest(unittest.TestCase):
@@ -35,6 +42,28 @@ class SmsDatasetTest(unittest.TestCase):
         ])
         self.assertEqual(1, conflicts)
         self.assertEqual([("同一短信", 0), ("唯一垃圾", 1)], samples)
+
+    def test_collect_feedback_samples_deduplicates_and_excludes_conflicts(self):
+        feedback, stats = collect_feedback_samples([
+            [("互相矛盾", 0), ("重复反馈", 1)],
+            [(" 互相矛盾 ", 1), (" 重复反馈 ", 1), ("新样本", 2)],
+        ])
+        self.assertNotIn(("互相矛盾", 0), feedback)
+        self.assertNotIn((" 互相矛盾 ", 1), feedback)
+        self.assertEqual(1, stats["conflicting_feedback"])
+        self.assertEqual(2, stats["accepted_feedback"])
+        self.assertEqual([("重复反馈", 1), ("新样本", 2)], feedback)
+
+    def test_split_base_excluding_feedback_removes_overlaps_before_val_split(self):
+        base = [
+            ("旧标签是正常", 0),
+            ("保留正常样本", 0),
+            ("保留垃圾样本", 1),
+        ]
+        feedback = [(" 旧标签是正常 ", 1), ("新增验证码", 2)]
+        remaining, overridden = split_base_excluding_feedback(base, feedback)
+        self.assertEqual(1, overridden)
+        self.assertEqual([("保留正常样本", 0), ("保留垃圾样本", 1)], remaining)
 
     def test_feedback_overrides_base_training_but_not_validation(self):
         base_train = [("旧标签是正常", 0), ("保留正常样本", 0)]
