@@ -70,6 +70,15 @@ class SmsAiClassifier private constructor(private val context: Context) {
         runCatching { ensureInitialized() }
     }
 
+    fun invalidateCache(body: String) {
+        probCache.remove(body)
+        probCache.remove(body.trim())
+    }
+
+    fun clearCache() {
+        probCache.evictAll()
+    }
+
     private fun ensureInitialized() {
         if (interpreter != null) return
         synchronized(initLock) {

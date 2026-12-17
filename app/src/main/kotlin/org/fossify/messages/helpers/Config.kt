@@ -123,6 +123,10 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(ENABLE_AI_OTP, true)
         set(enableAiOtp) = prefs.edit().putBoolean(ENABLE_AI_OTP, enableAiOtp).apply()
 
+    var lastAiFeedbackExportTimestamp: Long
+        get() = prefs.getLong(LAST_AI_FEEDBACK_EXPORT_TIMESTAMP, 0L)
+        set(value) = prefs.edit().putLong(LAST_AI_FEEDBACK_EXPORT_TIMESTAMP, value).apply()
+
     var useRecycleBin: Boolean
         get() = prefs.getBoolean(USE_RECYCLE_BIN, false)
         set(useRecycleBin) = prefs.edit().putBoolean(USE_RECYCLE_BIN, useRecycleBin).apply()

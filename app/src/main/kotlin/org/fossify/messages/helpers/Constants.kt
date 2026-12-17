@@ -51,6 +51,7 @@ const val IS_LAUNCHED_FROM_SHORTCUT = "is_launched_from_shortcut"
 const val KEEP_CONVERSATIONS_ARCHIVED = "keep_conversations_archived"
 const val ENABLE_AI_SPAM_FILTER = "enable_ai_spam_filter"
 const val ENABLE_AI_OTP = "enable_ai_otp"
+const val LAST_AI_FEEDBACK_EXPORT_TIMESTAMP = "last_ai_feedback_export_timestamp"
 const val OTP_CODE = "otp_code"
 
 private const val PATH = "org.fossify.org.fossify.messages.action."

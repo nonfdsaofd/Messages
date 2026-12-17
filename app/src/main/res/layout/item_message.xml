@@ -83,5 +83,19 @@
             android:visibility="gone"
             tools:text="Copy code: 123456"
             tools:visibility="visible" />
+
+        <org.fossify.commons.views.MyTextView
+            android:id="@+id/thread_message_ai_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/thread_message_copy_otp"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="2dp"
+            android:layout_toEndOf="@id/thread_message_sender_photo"
+            android:alpha="0.85"
+            android:textSize="11sp"
+            android:visibility="gone"
+            tools:text="Labeled · Spam"
+            tools:visibility="visible" />
     </RelativeLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>
