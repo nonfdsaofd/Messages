@@ -46,7 +46,7 @@ class SmsAiClassifier private constructor(private val context: Context) {
         }
 
         private val OTP_PATTERNS = listOf(
-            Regex("""(?:验证码|校验码|动态码|确认码|安全码|随机密码|短信密码|登录码|激活码)[：:\s是为]*([A-Za-z0-9]{4,8})"""),
+            Regex("""(?:验证码|校验码|动态码|确认码|安全码|随机密码|验证密码|短信密码|登录码|激活码)[：:\s是为]*([A-Za-z0-9]{4,8})"""),
             Regex("""([A-Za-z0-9]{4,8})[（(]\s*(?:登录|注册|身份|动态|安全)?验证码"""),
             Regex("""(?:verification\s+code|auth(?:entication)?\s+code|one[- ]time\s+pass(?:code|word)|security\s+code|OTP|passcode)[^A-Za-z0-9]{1,12}([A-Za-z0-9]{4,8})""", RegexOption.IGNORE_CASE),
             Regex("""\bG-([0-9]{6})\b"""),
@@ -54,7 +54,7 @@ class SmsAiClassifier private constructor(private val context: Context) {
         )
 
         private val OTP_KEYWORDS = listOf(
-            "验证码", "校验码", "动态码", "随机密码", "短信密码",
+            "验证码", "校验码", "动态码", "随机密码", "验证密码", "短信密码",
             "verification code", "authentication code", "one-time", "passcode", "otp"
         )
     }
