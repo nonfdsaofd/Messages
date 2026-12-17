@@ -1,0 +1,125 @@
+name: Retrain SMS AI model and build APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      extra_dataset:
+        description: Path to sanitized feedback JSONL dataset
+        required: true
+        default: "ml/datasets/sanitized_feedback.jsonl"
+        type: string
+      extra_weight:
+        description: Repeat factor for feedback samples
+        required: true
+        default: "2"
+        type: string
+      epochs:
+        description: Number of training epochs
+        required: true
+        default: "12"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  retrain-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "ml/requirements.txt"
+
+      - name: Install ML dependencies
+        run: pip install -q -r ml/requirements.txt
+
+      - name: Run SMS dataset tests
+        run: python -m unittest discover -s ml -p "test_*.py" -v
+
+      - name: Retrain TFLite model
+        run: |
+          python3 ml/train_sms_model.py \
+            --base-dataset ml/datasets/base_dataset.jsonl \
+            --extra-dataset "${{ inputs.extra_dataset }}" \
+            --extra-weight "${{ inputs.extra_weight }}" \
+            --epochs "${{ inputs.epochs }}"
+
+      - name: Verify TFLite model
+        run: python3 ml/verify_model.py
+
+      - name: Commit updated model assets to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/assets/sms_classifier.tflite app/src/main/assets/vocab.txt
+          if git diff --cached --quiet; then
+            echo "No model asset changes to commit."
+          else
+            git commit -m "model: retrain SMS classifier (extra_weight=${{ inputs.extra_weight }})"
+            git push origin HEAD:main
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode and validate release keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGNING_KEYSTORE_BASE64" || { echo "Missing SIGNING_KEYSTORE_BASE64 secret"; exit 1; }
+          test -n "$SIGNING_KEY_ALIAS" || { echo "Missing SIGNING_KEY_ALIAS secret"; exit 1; }
+          test -n "$SIGNING_STORE_PASSWORD" || { echo "Missing SIGNING_STORE_PASSWORD secret"; exit 1; }
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          chmod 600 "$RUNNER_TEMP/release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/release.jks" \
+            -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null
+
+      - name: Run Android unit tests and build signed FOSS release APK
+        env:
+          SIGNING_STORE_FILE: ${{ runner.temp }}/release.jks
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew :app:testFossDebugUnitTest :app:assembleFossRelease
+
+      - name: Verify APK signature and prepare artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_SOURCE="$(find app/build/outputs/apk/foss/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$APK_SOURCE" || { echo "FOSS release APK was not produced"; exit 1; }
+          VERSION_NAME="$(sed -n 's/^VERSION_NAME=//p' gradle.properties | head -n1)"
+          mkdir -p release
+          APK_DEST="release/Messages-${VERSION_NAME}-retrained-w${{ inputs.extra_weight }}-signed.apk"
+          cp "$APK_SOURCE" "$APK_DEST"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n1)"
+          "$APKSIGNER" verify --verbose --print-certs "$APK_DEST"
+          sha256sum "$APK_DEST"
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-foss-release-apk
+          path: release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
