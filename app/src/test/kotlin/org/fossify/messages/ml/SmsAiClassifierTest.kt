@@ -43,6 +43,10 @@ class SmsAiClassifierTest {
             "908172",
             classifier.extractOtpCode("【微信】908172（登录验证码，请勿转发或告知他人）。")
         )
+        assertEquals(
+            "123456",
+            classifier.extractOtpCode("【中国移动客户端】验证密码：123456。尊敬的客户，您好！")
+        )
     }
 
     @Test
