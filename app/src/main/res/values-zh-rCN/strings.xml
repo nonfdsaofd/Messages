@@ -218,10 +218,12 @@
     <string name="local_ai_reset_done">已重置本地 AI 权重为基础模型</string>
     <string name="local_ai_report_title">本地训练结果报告</string>
     <string name="local_ai_report_samples">样本数：%1$d（正常 %2$d / 垃圾 %3$d / 验证码 %4$d）</string>
+    <string name="local_ai_report_alpha">自动选择融合权重 α：%1$s</string>
     <string name="local_ai_report_accuracy">标注准确率：%1$d/%2$d（%3$s%%）→ %4$d/%5$d（%6$s%%）</string>
     <string name="local_ai_report_spam72">垃圾≥72%%阈值命中：%1$d/%2$d → %3$d/%4$d</string>
     <string name="local_ai_report_loss">交叉熵损失：%1$s → %2$s</string>
     <string name="local_ai_report_per_class">各类命中：\n  正常：%1$d → %2$d / %3$d\n  垃圾：%4$d → %5$d / %6$d\n  验证码：%7$d → %8$d / %9$d</string>
+    <string name="local_ai_report_base_val">基础验证集（%1$d 条）：\n  准确率：%2$s%% → %3$s%%\n  Macro-F1：%4$s → %5$s\n  正常误判垃圾≥72%%：%6$d → %7$d</string>
     <string name="local_ai_report_model_stats">模型：%1$d 个活跃特征桶（约 %2$s KB）· 耗时 %3$d ms</string>
     <string name="local_ai_report_note">说明：偏置项已固定为 b=0 以防止样本偏斜导致误杀正常短信。以上指标为“冻结基础模型+本地残差层”真实效果（不含精确匹配覆盖层）。</string>
     <string name="local_ai_report_missed_header">训练后仍未命中的样本（最多 5 条）：</string>

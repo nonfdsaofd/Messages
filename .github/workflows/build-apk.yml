@@ -56,6 +56,9 @@ jobs:
           pip install -q tensorflow-cpu numpy
           python3 ml/verify_model.py
 
+      - name: Generate stratified base_val.jsonl asset
+        run: python3 ml/generate_base_val.py
+
       - name: Decode and validate release keystore
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}

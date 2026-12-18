@@ -242,10 +242,12 @@
     <string name="local_ai_reset_done">Local AI weights reset to base model</string>
     <string name="local_ai_report_title">Local Training Report</string>
     <string name="local_ai_report_samples">Samples: %1$d (Normal %2$d / Spam %3$d / OTP %4$d)</string>
+    <string name="local_ai_report_alpha">Auto-selected fusion α: %1$s</string>
     <string name="local_ai_report_accuracy">Feedback accuracy: %1$d/%2$d (%3$s%%) → %4$d/%5$d (%6$s%%)</string>
     <string name="local_ai_report_spam72">Spam ≥72%% threshold: %1$d/%2$d → %3$d/%4$d</string>
     <string name="local_ai_report_loss">Cross-entropy loss: %1$s → %2$s</string>
     <string name="local_ai_report_per_class">Per-class hits:\n  Normal: %1$d → %2$d / %3$d\n  Spam: %4$d → %5$d / %6$d\n  OTP: %7$d → %8$d / %9$d</string>
+    <string name="local_ai_report_base_val">Base validation (%1$d samples):\n  Accuracy: %2$s%% → %3$s%%\n  Macro-F1: %4$s → %5$s\n  Normal→Spam ≥72%% FP: %6$d → %7$d</string>
     <string name="local_ai_report_model_stats">Model: %1$d active buckets (~%2$s KB) · %3$d ms</string>
     <string name="local_ai_report_note">Note: Bias is fixed at b=0 to prevent class-prior drift. Metrics reflect the frozen CNN + local residual layer (before exact-match override).</string>
     <string name="local_ai_report_missed_header">Still missed after training (up to 5):</string>

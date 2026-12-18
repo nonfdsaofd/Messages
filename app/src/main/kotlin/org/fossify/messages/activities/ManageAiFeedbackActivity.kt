@@ -158,9 +158,12 @@ class ManageAiFeedbackActivity : SimpleActivity() {
         ensureBackgroundThread {
             val result = runCatching {
                 val classifier = SmsAiClassifier.getInstance(this)
-                LocalResidualClassifier.getInstance(this).train(
+                val residual = LocalResidualClassifier.getInstance(this)
+                val baseVal = residual.loadBaseValFromAssets()
+                residual.train(
                     entries = entriesSnapshot,
-                    baseProbsProvider = { text -> classifier.classifyBaseProbs(text) }
+                    baseProbsProvider = { text -> classifier.classifyBaseProbs(text) },
+                    baseValSamples = baseVal
                 )
             }
             runOnUiThread {
@@ -191,6 +194,12 @@ class ManageAiFeedbackActivity : SimpleActivity() {
                 report.normalCount,
                 report.spamCount,
                 report.otpCount
+            )
+        )
+        sb.appendLine(
+            getString(
+                R.string.local_ai_report_alpha,
+                String.format(Locale.US, "%.2f", report.selectedAlpha)
             )
         )
         sb.appendLine()
@@ -238,6 +247,21 @@ class ManageAiFeedbackActivity : SimpleActivity() {
                 report.otpCount
             )
         )
+        if (report.baseValCount > 0) {
+            sb.appendLine()
+            sb.appendLine(
+                getString(
+                    R.string.local_ai_report_base_val,
+                    report.baseValCount,
+                    String.format(Locale.US, "%.2f", report.baseValBeforeAcc * 100.0),
+                    String.format(Locale.US, "%.2f", report.baseValAfterAcc * 100.0),
+                    String.format(Locale.US, "%.4f", report.baseValBeforeMacroF1),
+                    String.format(Locale.US, "%.4f", report.baseValAfterMacroF1),
+                    report.baseValBeforeFp72,
+                    report.baseValAfterFp72
+                )
+            )
+        }
         sb.appendLine()
         sb.appendLine(
             getString(

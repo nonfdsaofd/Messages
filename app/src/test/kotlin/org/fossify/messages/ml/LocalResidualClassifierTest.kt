@@ -69,6 +69,7 @@ class LocalResidualClassifierTest {
         assertEquals(1, report.normalCount)
         assertEquals(3, report.spamCount)
         assertEquals(0, report.otpCount)
+        assertEquals(1.0f, report.selectedAlpha, 1e-6f)
         assertEquals(0, report.beforeCorrect)
         assertEquals(4, report.afterCorrect)
         assertEquals(0, report.beforeSpam72)
@@ -103,5 +104,35 @@ class LocalResidualClassifierTest {
         assertFalse(reloaded.hasModel())
         val afterClear = reloaded.applyIfTrained("限时特惠立即领取现金红包点击链接", floatArrayOf(0.80f, 0.15f, 0.05f))
         assertEquals(0.80f, afterClear[0], 1e-6f)
+    }
+
+    @Test
+    fun autoAlphaThrottlesWhenBaseValidationRegresses() {
+        // Feedback labels a normal-sounding pattern as spam; base val has 3 identical normal SMS near threshold.
+        val entries = listOf(
+            SmsFeedbackEntry("f1", "您本月话费账单已出请及时查收", 1, "10086", "normal", 1L),
+            SmsFeedbackEntry("f2", "您本月话费账单已出请注意核对", 1, "10086", "normal", 2L)
+        )
+        val baseVal = listOf(
+            BaseValSample("您本月话费账单已出请及时查收", 0),
+            BaseValSample("您本月话费账单已出请注意核对", 0),
+            BaseValSample("您本月话费账单已出详情见账单", 0),
+            BaseValSample("明天早上八点开会别迟到", 0),
+            BaseValSample("限时特惠点击链接领奖", 1),
+            BaseValSample("您的验证码是123456", 2)
+        )
+        val baseProvider: (String) -> FloatArray = { text ->
+            when {
+                text.contains("验证码") -> floatArrayOf(0.02f, 0.02f, 0.96f)
+                text.contains("点击链接") -> floatArrayOf(0.05f, 0.92f, 0.03f)
+                text.contains("话费账单") -> floatArrayOf(0.55f, 0.42f, 0.03f)
+                else -> floatArrayOf(0.92f, 0.05f, 0.03f)
+            }
+        }
+
+        val report = classifier.train(entries, baseProvider, baseValSamples = baseVal)
+        assertEquals(baseVal.size, report.baseValCount)
+        assertTrue(report.selectedAlpha < 1.0f)
+        assertTrue(report.baseValAfterFp72 - report.baseValBeforeFp72 <= LocalResidualClassifier.MAX_ALLOWED_FP_INCREASE)
     }
 }

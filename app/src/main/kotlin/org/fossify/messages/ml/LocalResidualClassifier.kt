@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -15,6 +16,11 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sqrt
 
+data class BaseValSample(
+    val text: String,
+    val label: Int
+)
+
 data class LocalTrainingReport(
     val sampleCount: Int,
     val normalCount: Int,
@@ -23,6 +29,7 @@ data class LocalTrainingReport(
     val activeBuckets: Int,
     val storageBytes: Long,
     val durationMs: Long,
+    val selectedAlpha: Float,
     val beforeCorrect: Int,
     val afterCorrect: Int,
     val beforeSpam72: Int,
@@ -32,12 +39,25 @@ data class LocalTrainingReport(
     val afterLoss: Float,
     val beforeClassCorrect: IntArray,
     val afterClassCorrect: IntArray,
-    val missedSamples: List<String>
+    val missedSamples: List<String>,
+    val baseValCount: Int = 0,
+    val baseValBeforeAcc: Float = 0f,
+    val baseValAfterAcc: Float = 0f,
+    val baseValBeforeMacroF1: Float = 0f,
+    val baseValAfterMacroF1: Float = 0f,
+    val baseValBeforeFp72: Int = 0,
+    val baseValAfterFp72: Int = 0
 )
 
 internal class SparseFeatures(
     val indices: IntArray,
     val values: FloatArray
+)
+
+private data class ValMetrics(
+    val acc: Float,
+    val macroF1: Float,
+    val fp72: Int
 )
 
 /**
@@ -48,6 +68,10 @@ internal class SparseFeatures(
  * Model: single linear layer Dense(3, softmax) added in log-probability space on top
  * of the frozen TFLite TextCNN output, with bias fixed at b = 0 to prevent class-prior
  * drift when user feedback is heavily skewed toward spam.
+ *
+ * When a stratified read-only base validation set (`base_val.jsonl`) is available,
+ * the trainer sweeps [ALPHA_CANDIDATES] and automatically folds the largest alpha
+ * meeting `dFP <= 1 && dMacroF1 >= -0.003` into the persisted weights.
  *
  * All training and weight storage stay strictly local in app filesDir.
  */
@@ -61,6 +85,10 @@ class LocalResidualClassifier private constructor(private val context: Context) 
         const val DEFAULT_LR = 15.0f
         const val DEFAULT_L2 = 1e-3f
         const val SPAM_THRESHOLD = 0.72f
+        const val BASE_VAL_ASSET = "base_val.jsonl"
+        val ALPHA_CANDIDATES = floatArrayOf(0.0f, 0.25f, 0.5f, 0.75f, 1.0f)
+        const val MAX_ALLOWED_FP_INCREASE = 1
+        const val MAX_ALLOWED_F1_DROP = 0.003f
 
         private const val EPS = 1e-7f
         private const val WEIGHTS_FILE = "local_residual_weights.bin"
@@ -170,6 +198,27 @@ class LocalResidualClassifier private constructor(private val context: Context) 
 
     private fun weightsFile(): File = File(context.filesDir, WEIGHTS_FILE)
 
+    fun loadBaseValFromAssets(): List<BaseValSample> {
+        return runCatching {
+            val result = ArrayList<BaseValSample>()
+            context.assets.open(BASE_VAL_ASSET).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.forEach { line ->
+                    if (line.isBlank()) return@forEach
+                    val obj = JSONObject(line)
+                    val txt = obj.optString("text", "").trim()
+                    val lbl = obj.optInt("label", -1)
+                    if (txt.isNotEmpty() && lbl in 0..2) {
+                        result.add(BaseValSample(txt, lbl))
+                    }
+                }
+            }
+            result
+        }.getOrElse {
+            Log.w("LocalResidualClassifier", "base_val.jsonl not available: ${it.message}")
+            emptyList()
+        }
+    }
+
     private fun ensureLoaded() {
         if (loaded) return
         synchronized(lock) {
@@ -277,12 +326,74 @@ class LocalResidualClassifier private constructor(private val context: Context) 
         return softmax(logits)
     }
 
+    private fun evalBaseVal(
+        baseLogits: Array<FloatArray>,
+        feats: Array<SparseFeatures>,
+        labels: IntArray,
+        weights: Map<Int, FloatArray>,
+        alpha: Float
+    ): ValMetrics {
+        val n = labels.size
+        if (n == 0) return ValMetrics(0f, 0f, 0)
+        val tp = IntArray(NUM_CLASSES)
+        val fp = IntArray(NUM_CLASSES)
+        val fn = IntArray(NUM_CLASSES)
+        var correct = 0
+        var fp72 = 0
+        val logits = FloatArray(NUM_CLASSES)
+
+        for (i in 0 until n) {
+            val bl = baseLogits[i]
+            logits[0] = bl[0]
+            logits[1] = bl[1]
+            logits[2] = bl[2]
+            if (alpha > 0f && weights.isNotEmpty()) {
+                val f = feats[i]
+                for (k in f.indices.indices) {
+                    val w = weights[f.indices[k]] ?: continue
+                    val v = f.values[k] * alpha
+                    logits[0] += w[0] * v
+                    logits[1] += w[1] * v
+                    logits[2] += w[2] * v
+                }
+            }
+            val probs = softmax(logits)
+            val y = labels[i]
+            val pred = argmax(probs)
+            if (pred == y) {
+                correct++
+                tp[y]++
+            } else {
+                fp[pred]++
+                fn[y]++
+            }
+            if (y == 0 && probs[1] >= SPAM_THRESHOLD) {
+                fp72++
+            }
+        }
+
+        var f1Sum = 0.0
+        var f1Classes = 0
+        for (c in 0 until NUM_CLASSES) {
+            val totalC = tp[c] + fp[c] + fn[c]
+            if (totalC == 0) continue
+            val p = if (tp[c] + fp[c] > 0) tp[c].toDouble() / (tp[c] + fp[c]) else 0.0
+            val r = if (tp[c] + fn[c] > 0) tp[c].toDouble() / (tp[c] + fn[c]) else 0.0
+            val f1 = if (p + r > 0.0) 2.0 * p * r / (p + r) else 0.0
+            f1Sum += f1
+            f1Classes++
+        }
+        val macroF1 = if (f1Classes > 0) (f1Sum / f1Classes).toFloat() else 0f
+        return ValMetrics(correct.toFloat() / n.toFloat(), macroF1, fp72)
+    }
+
     fun train(
         entries: List<SmsFeedbackEntry>,
         baseProbsProvider: (String) -> FloatArray,
         epochs: Int = DEFAULT_EPOCHS,
         lr: Float = DEFAULT_LR,
-        l2: Float = DEFAULT_L2
+        l2: Float = DEFAULT_L2,
+        baseValSamples: List<BaseValSample> = emptyList()
     ): LocalTrainingReport {
         val startNs = System.nanoTime()
         val valid = entries.filter { it.text.isNotBlank() && it.label in 0..2 }
@@ -295,6 +406,7 @@ class LocalResidualClassifier private constructor(private val context: Context) 
                 activeBuckets = 0,
                 storageBytes = 0L,
                 durationMs = (System.nanoTime() - startNs) / 1_000_000L,
+                selectedAlpha = 1.0f,
                 beforeCorrect = 0,
                 afterCorrect = 0,
                 beforeSpam72 = 0,
@@ -415,6 +527,55 @@ class LocalResidualClassifier private constructor(private val context: Context) 
             }
         }
 
+        val rawMap = HashMap<Int, FloatArray>()
+        for (c in 0 until compactSize) {
+            val a = w0[c]
+            val b = w1[c]
+            val d = w2[c]
+            if (abs(a) > ZERO_THRESHOLD || abs(b) > ZERO_THRESHOLD || abs(d) > ZERO_THRESHOLD) {
+                rawMap[compactToBucketList[c]] = floatArrayOf(a, b, d)
+            }
+        }
+
+        // Auto-select alpha using the read-only base validation set when provided.
+        var selectedAlpha = 1.0f
+        var bvBefore = ValMetrics(0f, 0f, 0)
+        var bvAfter = ValMetrics(0f, 0f, 0)
+        val validBv = baseValSamples.filter { it.text.isNotBlank() && it.label in 0..2 }
+        if (validBv.isNotEmpty()) {
+            val bvN = validBv.size
+            val bvLabels = IntArray(bvN) { validBv[it].label }
+            val bvBaseLogits = Array(bvN) { probsToLogits(baseProbsProvider(validBv[it].text)) }
+            val bvFeats = Array(bvN) { extractFeatures(validBv[it].text) }
+
+            bvBefore = evalBaseVal(bvBaseLogits, bvFeats, bvLabels, emptyMap(), 0f)
+            selectedAlpha = 0f
+            bvAfter = bvBefore
+            for (cand in ALPHA_CANDIDATES) {
+                if (cand == 0f) continue
+                val m = evalBaseVal(bvBaseLogits, bvFeats, bvLabels, rawMap, cand)
+                val fpDelta = m.fp72 - bvBefore.fp72
+                val f1Delta = m.macroF1 - bvBefore.macroF1
+                if (fpDelta <= MAX_ALLOWED_FP_INCREASE && f1Delta >= -MAX_ALLOWED_F1_DROP) {
+                    selectedAlpha = cand
+                    bvAfter = m
+                }
+            }
+        }
+
+        // Fold selectedAlpha directly into persisted weights so inference needs zero extra multiply.
+        val finalMap = HashMap<Int, FloatArray>()
+        if (selectedAlpha > 0f) {
+            for ((bucket, w) in rawMap) {
+                val a = w[0] * selectedAlpha
+                val b = w[1] * selectedAlpha
+                val d = w[2] * selectedAlpha
+                if (abs(a) > ZERO_THRESHOLD || abs(b) > ZERO_THRESHOLD || abs(d) > ZERO_THRESHOLD) {
+                    finalMap[bucket] = floatArrayOf(a, b, d)
+                }
+            }
+        }
+
         var afterCorrect = 0
         var afterSpam72 = 0
         var afterLossSum = 0.0
@@ -426,14 +587,13 @@ class LocalResidualClassifier private constructor(private val context: Context) 
             logits[0] = bl[0]
             logits[1] = bl[1]
             logits[2] = bl[2]
-            val idxArr = compactIndices[i]
-            val valArr = compactValues[i]
-            for (k in idxArr.indices) {
-                val c = idxArr[k]
-                val v = valArr[k]
-                logits[0] += w0[c] * v
-                logits[1] += w1[c] * v
-                logits[2] += w2[c] * v
+            val f = rawFeatures[i]
+            for (k in f.indices.indices) {
+                val w = finalMap[f.indices[k]] ?: continue
+                val v = f.values[k]
+                logits[0] += w[0] * v
+                logits[1] += w[1] * v
+                logits[2] += w[2] * v
             }
             val probs = softmax(logits)
             val y = labels[i]
@@ -453,19 +613,9 @@ class LocalResidualClassifier private constructor(private val context: Context) 
             afterLossSum -= ln(probs[y].coerceAtLeast(EPS)).toDouble()
         }
 
-        val newMap = HashMap<Int, FloatArray>()
-        for (c in 0 until compactSize) {
-            val a = w0[c]
-            val b = w1[c]
-            val d = w2[c]
-            if (abs(a) > ZERO_THRESHOLD || abs(b) > ZERO_THRESHOLD || abs(d) > ZERO_THRESHOLD) {
-                newMap[compactToBucketList[c]] = floatArrayOf(a, b, d)
-            }
-        }
-
         val storageBytes = synchronized(lock) {
-            val bytes = persistLocked(newMap)
-            weightsMap = newMap
+            val bytes = persistLocked(finalMap)
+            weightsMap = finalMap
             loaded = true
             bytes
         }
@@ -476,9 +626,10 @@ class LocalResidualClassifier private constructor(private val context: Context) 
             normalCount = normalCount,
             spamCount = spamCount,
             otpCount = otpCount,
-            activeBuckets = newMap.size,
+            activeBuckets = finalMap.size,
             storageBytes = storageBytes,
             durationMs = durationMs,
+            selectedAlpha = selectedAlpha,
             beforeCorrect = beforeCorrect,
             afterCorrect = afterCorrect,
             beforeSpam72 = beforeSpam72,
@@ -488,7 +639,14 @@ class LocalResidualClassifier private constructor(private val context: Context) 
             afterLoss = (afterLossSum / n).toFloat(),
             beforeClassCorrect = beforeClassCorrect,
             afterClassCorrect = afterClassCorrect,
-            missedSamples = missedSamples
+            missedSamples = missedSamples,
+            baseValCount = validBv.size,
+            baseValBeforeAcc = bvBefore.acc,
+            baseValAfterAcc = bvAfter.acc,
+            baseValBeforeMacroF1 = bvBefore.macroF1,
+            baseValAfterMacroF1 = bvAfter.macroF1,
+            baseValBeforeFp72 = bvBefore.fp72,
+            baseValAfterFp72 = bvAfter.fp72
         )
     }
 
