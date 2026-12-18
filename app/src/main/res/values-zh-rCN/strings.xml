@@ -37,7 +37,7 @@
     <string name="must_pick_time_in_the_future">必须选择未来的时间</string>
     <string name="schedule_send_warning">保持手机开机，并确保应用后台不被终止。</string>
     <string name="update_message">更新信息</string>
-    <string name="send_now">立即发送</string>
+    <string name="send_now\">立即发送</string>
     <string name="message_details">信息详情</string>
     <string name="message_details_sender">发送者</string>
     <string name="message_details_receiver">接收者</string>
@@ -56,6 +56,7 @@
     <string name="no_archived_conversations">未找到已归档的对话</string>
     <string name="archive_emptied_successfully">已成功清空归档</string>
     <string name="empty_archive_confirmation">是否确定要清空归档？所有已归档的对话都将永久丢失。</string>
+    <string name="keep_conversations_archived">保持对话归档状态</string>
     <string name="restore">恢复</string>
     <string name="restore_all_messages">恢复所有信息</string>
     <string name="empty_recycle_bin_messages_confirmation">是否确定要清空回收站？信息将会永久丢失。</string>
@@ -107,7 +108,7 @@
     <string name="faq_2_title">对方收不到我的彩信，我能做些什么吗？</string>
     <string name="faq_2_text">彩信大小受运营商限制，您可以在应用设置中尝试设置较小的限制。</string>
     <string name="faq_3_title">本应用支持定时信息吗？</string>
-    <string name="faq_3_text">是的，您可以长按发送按钮并选择所需的日期和时间来安排将来发送的信息。</string>
+    <string name="faq_3_text\">是的，您可以长按发送按钮并选择所需的日期和时间来安排将来发送的信息。</string>
     <string name="enable_custom_notifications">启用自定义通知</string>
     <string name="app_launcher_name">信息</string>
     <string name="import_blocked_keywords">导入屏蔽关键词</string>
@@ -153,7 +154,7 @@
     <string name="sms_preparation_error_details">%1$s (A%2$d)</string>
     <string name="mms_error_invalid_apn">未发送消息。检查 APN 设置</string>
     <string name="mms_error_connection">未发送消息：联系不上运营商</string>
-    <string name="mms_error_http">未发送消息：运营商请求失败</string>
+    <string name="mms_error_http\">未发送消息：运营商请求失败</string>
     <string name="mms_error_io">未发送消息：无法访问其内容</string>
     <string name="mms_error_configuration">未发送消息：运营商设置不可用</string>
     <string name="mms_error_no_network">未发送消息：无数据连接</string>
@@ -180,7 +181,7 @@
     <string name="marked_as_otp">已标记为验证码短信并保存至 AI 训练集</string>
     <string name="marked_as_normal">已标记为正常短信并保存至 AI 训练集</string>
     <string name="test_ai_classifier">测试 AI 识别效果</string>
-    <string name="test_ai_classifier_summary">输入或粘贴短信文本，实时查看三分类概率与验证码提取</string>
+    <string name="test_ai_classifier_summary\">输入或粘贴短信文本，实时查看三分类概率与验证码提取</string>
     <string name="test_ai_input_hint">请粘贴或输入要测试的短信内容...</string>
     <string name="test_ai_run">开始识别</string>
     <string name="ai_feedback_save_failed">AI 反馈样本保存失败</string>
@@ -207,5 +208,22 @@
     <string name="ai_feedback_clear_all">清空全部标注</string>
     <string name="ai_feedback_clear_all_confirm">确定要清空所有已保存的 AI 标注吗？（不会删除手机里的短信本身）</string>
     <string name="ai_feedback_cleared">已清空全部 AI 标注</string>
-    <string name="ai_feedback_delete">删除</string>
+    <string name="ai_feedback_delete\">删除</string>
+    <string name="local_ai_train_menu">本地训练 AI 模型</string>
+    <string name="local_ai_reset_menu">重置本地 AI 权重</string>
+    <string name="local_ai_train_title">手机本地 AI 训练</string>
+    <string name="local_ai_training_in_progress">正在本地训练残差层…</string>
+    <string name="local_ai_train_empty">暂无已标注样本，请先长按短信进行标记</string>
+    <string name="local_ai_train_failed">本地训练失败：%s</string>
+    <string name="local_ai_reset_confirm">确定清除本地训练的残差权重并恢复为基础模型吗？（不会删除你的标注样本）</string>
+    <string name="local_ai_reset_done">已重置本地 AI 权重为基础模型</string>
+    <string name="local_ai_report_title">本地训练结果报告</string>
+    <string name="local_ai_report_samples">样本数：%1$d（正常 %2$d / 垃圾 %3$d / 验证码 %4$d）</string>
+    <string name="local_ai_report_accuracy">标注准确率：%1$d/%2$d（%3$s%%）→ %4$d/%5$d（%6$s%%）</string>
+    <string name="local_ai_report_spam72">垃圾≥72%%阈值命中：%1$d/%2$d → %3$d/%4$d</string>
+    <string name="local_ai_report_loss">交叉熵损失：%1$s → %2$s</string>
+    <string name="local_ai_report_per_class">各类命中：\n  正常：%1$d → %2$d / %3$d\n  垃圾：%4$d → %5$d / %6$d\n  验证码：%7$d → %8$d / %9$d</string>
+    <string name="local_ai_report_model_stats">模型：%1$d 个活跃特征桶（约 %2$s KB）· 耗时 %3$d ms</string>
+    <string name="local_ai_report_note">说明：偏置项已固定为 b=0 以防止样本偏斜导致误杀正常短信。以上指标为“冻结基础模型+本地残差层”真实效果（不含精确匹配覆盖层）。</string>
+    <string name="local_ai_report_missed_header">训练后仍未命中的样本（最多 5 条）：</string>
 </resources>

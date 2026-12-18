@@ -157,7 +157,7 @@
     <string name="sms_preparation_error_details">%1$s (A%2$d)</string>
     <string name="mms_error_invalid_apn">Message not sent. Check APN settings</string>
     <string name="mms_error_connection">Message not sent: couldn\'t reach carrier</string>
-    <string name="mms_error_http">Message not sent: carrier request failed</string>
+    <string name="mms_error_http\">Message not sent: carrier request failed</string>
     <string name="mms_error_io">Message not sent: couldn\'t access its content</string>
     <string name="mms_error_configuration">Message not sent: carrier settings unavailable</string>
     <string name="mms_error_no_network">Message not sent: no data connection</string>
@@ -232,4 +232,21 @@
     <string name="ai_feedback_clear_all_confirm">Delete all saved AI feedback labels? This will not delete any SMS messages.</string>
     <string name="ai_feedback_cleared">All AI labels cleared</string>
     <string name="ai_feedback_delete">Delete</string>
+    <string name="local_ai_train_menu">Train local AI model</string>
+    <string name="local_ai_reset_menu">Reset local AI weights</string>
+    <string name="local_ai_train_title">On-Device AI Training</string>
+    <string name="local_ai_training_in_progress">Training residual layer on device…</string>
+    <string name="local_ai_train_empty">No labeled samples to train on yet.</string>
+    <string name="local_ai_train_failed">Local training failed: %s</string>
+    <string name="local_ai_reset_confirm">Remove the locally trained residual weights and revert to the base model? Your labeled samples will be kept.</string>
+    <string name="local_ai_reset_done">Local AI weights reset to base model</string>
+    <string name="local_ai_report_title">Local Training Report</string>
+    <string name="local_ai_report_samples">Samples: %1$d (Normal %2$d / Spam %3$d / OTP %4$d)</string>
+    <string name="local_ai_report_accuracy">Feedback accuracy: %1$d/%2$d (%3$s%%) → %4$d/%5$d (%6$s%%)</string>
+    <string name="local_ai_report_spam72">Spam ≥72%% threshold: %1$d/%2$d → %3$d/%4$d</string>
+    <string name="local_ai_report_loss">Cross-entropy loss: %1$s → %2$s</string>
+    <string name="local_ai_report_per_class">Per-class hits:\n  Normal: %1$d → %2$d / %3$d\n  Spam: %4$d → %5$d / %6$d\n  OTP: %7$d → %8$d / %9$d</string>
+    <string name="local_ai_report_model_stats">Model: %1$d active buckets (~%2$s KB) · %3$d ms</string>
+    <string name="local_ai_report_note">Note: Bias is fixed at b=0 to prevent class-prior drift. Metrics reflect the frozen CNN + local residual layer (before exact-match override).</string>
+    <string name="local_ai_report_missed_header">Still missed after training (up to 5):</string>
 </resources>

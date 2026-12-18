@@ -7,6 +7,14 @@
         android:title="@string/export_ai_dataset"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/train_local_ai"
+        android:title="@string/local_ai_train_menu"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/reset_local_ai"
+        android:title="@string/local_ai_reset_menu"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/clear_all_ai_feedback"
         android:icon="@drawable/ic_delete_vector"
         android:title="@string/ai_feedback_clear_all"

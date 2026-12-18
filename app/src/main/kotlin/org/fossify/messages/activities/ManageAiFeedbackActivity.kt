@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
 import org.fossify.commons.dialogs.ConfirmationDialog
@@ -26,6 +27,8 @@ import org.fossify.messages.databinding.ActivityManageAiFeedbackBinding
 import org.fossify.messages.databinding.ItemAiFeedbackBinding
 import org.fossify.messages.extensions.config
 import org.fossify.messages.helpers.refreshConversations
+import org.fossify.messages.ml.LocalResidualClassifier
+import org.fossify.messages.ml.LocalTrainingReport
 import org.fossify.messages.ml.SmsAiClassifier
 import org.fossify.messages.ml.SmsFeedbackEntry
 import org.fossify.messages.ml.SmsFeedbackManager
@@ -99,6 +102,16 @@ class ManageAiFeedbackActivity : SimpleActivity() {
                     true
                 }
 
+                R.id.train_local_ai -> {
+                    runLocalTraining()
+                    true
+                }
+
+                R.id.reset_local_ai -> {
+                    confirmResetLocalModel()
+                    true
+                }
+
                 R.id.clear_all_ai_feedback -> {
                     if (allEntries.isNotEmpty()) {
                         ConfirmationDialog(
@@ -126,6 +139,148 @@ class ManageAiFeedbackActivity : SimpleActivity() {
                 }
 
                 else -> false
+            }
+        }
+    }
+
+    private fun runLocalTraining() {
+        if (allEntries.isEmpty()) {
+            toast(R.string.local_ai_train_empty)
+            return
+        }
+        val entriesSnapshot = allEntries.toList()
+        val progress = AlertDialog.Builder(this)
+            .setTitle(R.string.local_ai_train_title)
+            .setMessage(R.string.local_ai_training_in_progress)
+            .setCancelable(false)
+            .show()
+
+        ensureBackgroundThread {
+            val result = runCatching {
+                val classifier = SmsAiClassifier.getInstance(this)
+                LocalResidualClassifier.getInstance(this).train(
+                    entries = entriesSnapshot,
+                    baseProbsProvider = { text -> classifier.classifyBaseProbs(text) }
+                )
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    progress.dismiss()
+                    result.onSuccess { report ->
+                        refreshConversations()
+                        showTrainingReportDialog(report)
+                    }.onFailure { err ->
+                        toast(getString(R.string.local_ai_train_failed, err.message ?: err.javaClass.simpleName))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showTrainingReportDialog(report: LocalTrainingReport) {
+        val total = report.sampleCount.coerceAtLeast(1)
+        val beforePct = report.beforeCorrect * 100.0 / total
+        val afterPct = report.afterCorrect * 100.0 / total
+        val sizeKb = report.storageBytes / 1024.0
+
+        val sb = StringBuilder()
+        sb.appendLine(
+            getString(
+                R.string.local_ai_report_samples,
+                report.sampleCount,
+                report.normalCount,
+                report.spamCount,
+                report.otpCount
+            )
+        )
+        sb.appendLine()
+        sb.appendLine(
+            getString(
+                R.string.local_ai_report_accuracy,
+                report.beforeCorrect,
+                report.sampleCount,
+                String.format(Locale.US, "%.1f", beforePct),
+                report.afterCorrect,
+                report.sampleCount,
+                String.format(Locale.US, "%.1f", afterPct)
+            )
+        )
+        if (report.spamTotal > 0) {
+            sb.appendLine(
+                getString(
+                    R.string.local_ai_report_spam72,
+                    report.beforeSpam72,
+                    report.spamTotal,
+                    report.afterSpam72,
+                    report.spamTotal
+                )
+            )
+        }
+        sb.appendLine(
+            getString(
+                R.string.local_ai_report_loss,
+                String.format(Locale.US, "%.4f", report.beforeLoss),
+                String.format(Locale.US, "%.4f", report.afterLoss)
+            )
+        )
+        sb.appendLine()
+        sb.appendLine(
+            getString(
+                R.string.local_ai_report_per_class,
+                report.beforeClassCorrect[0],
+                report.afterClassCorrect[0],
+                report.normalCount,
+                report.beforeClassCorrect[1],
+                report.afterClassCorrect[1],
+                report.spamCount,
+                report.beforeClassCorrect[2],
+                report.afterClassCorrect[2],
+                report.otpCount
+            )
+        )
+        sb.appendLine()
+        sb.appendLine(
+            getString(
+                R.string.local_ai_report_model_stats,
+                report.activeBuckets,
+                String.format(Locale.US, "%.1f", sizeKb),
+                report.durationMs
+            )
+        )
+        sb.appendLine()
+        sb.append(getString(R.string.local_ai_report_note))
+
+        if (report.missedSamples.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine()
+            sb.appendLine(getString(R.string.local_ai_report_missed_header))
+            report.missedSamples.forEach { line ->
+                sb.appendLine("• $line")
+            }
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.local_ai_report_title)
+            .setMessage(sb.toString())
+            .setPositiveButton(org.fossify.commons.R.string.ok, null)
+            .show()
+    }
+
+    private fun confirmResetLocalModel() {
+        ConfirmationDialog(
+            this,
+            getString(R.string.local_ai_reset_confirm),
+            positive = org.fossify.commons.R.string.yes,
+            negative = org.fossify.commons.R.string.no
+        ) {
+            ensureBackgroundThread {
+                val ok = LocalResidualClassifier.getInstance(this).clear()
+                runOnUiThread {
+                    if (ok) {
+                        toast(R.string.local_ai_reset_done)
+                        refreshConversations()
+                    }
+                }
             }
         }
     }

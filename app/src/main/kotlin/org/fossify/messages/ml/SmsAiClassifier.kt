@@ -162,6 +162,27 @@ class SmsAiClassifier private constructor(private val context: Context) {
         return null
     }
 
+    internal fun classifyBaseProbs(body: String): FloatArray {
+        if (body.isBlank()) return floatArrayOf(1f, 0f, 0f)
+        val cached = probCache.get(body)
+        if (cached != null) return cached.copyOf()
+        val probs = FloatArray(3)
+        runCatching {
+            ensureInitialized()
+            val inputBuf = encodeToBuffer(body)
+            val outputArr = Array(1) { FloatArray(3) }
+            synchronized(inferLock) {
+                interpreter?.run(inputBuf, outputArr)
+            }
+            System.arraycopy(outputArr[0], 0, probs, 0, 3)
+            probCache.put(body, probs.copyOf())
+        }.onFailure {
+            android.util.Log.e("SmsAiClassifier", "TFLite inference failed", it)
+            probs[0] = 1f
+        }
+        return probs
+    }
+
     fun classify(body: String): SmsClassificationResult {
         val override = SmsFeedbackManager.getInstance(context).getOverrideLabel(body)
         val otpCandidate = extractOtpCode(body)
@@ -186,11 +207,11 @@ class SmsAiClassifier private constructor(private val context: Context) {
         }
 
         val cached = probCache.get(body)
-        val probs = FloatArray(3)
+        val baseProbs = FloatArray(3)
         var tfliteFailed = false
         var tfliteError: String? = null
         if (cached != null) {
-            System.arraycopy(cached, 0, probs, 0, 3)
+            System.arraycopy(cached, 0, baseProbs, 0, 3)
         } else {
             runCatching {
                 ensureInitialized()
@@ -199,14 +220,20 @@ class SmsAiClassifier private constructor(private val context: Context) {
                 synchronized(inferLock) {
                     interpreter?.run(inputBuf, outputArr)
                 }
-                System.arraycopy(outputArr[0], 0, probs, 0, 3)
-                probCache.put(body, probs.copyOf())
+                System.arraycopy(outputArr[0], 0, baseProbs, 0, 3)
+                probCache.put(body, baseProbs.copyOf())
             }.onFailure {
                 android.util.Log.e("SmsAiClassifier", "TFLite inference failed", it)
                 tfliteFailed = true
                 tfliteError = "${it.javaClass.simpleName}: ${it.message}"
-                probs[0] = 1f
+                baseProbs[0] = 1f
             }
+        }
+
+        val probs = if (!tfliteFailed) {
+            LocalResidualClassifier.getInstance(context).applyIfTrained(body, baseProbs)
+        } else {
+            baseProbs
         }
 
         val maxIdx = probs.indices.maxByOrNull { probs[it] } ?: 0

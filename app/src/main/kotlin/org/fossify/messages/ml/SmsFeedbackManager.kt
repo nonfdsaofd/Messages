@@ -40,6 +40,9 @@ class SmsFeedbackManager private constructor(private val context: Context) {
             2 -> "otp"
             else -> "normal"
         }
+
+        internal fun normalize(text: String): String =
+            Normalizer.normalize(text.trim().replace(Regex("\\s+"), " "), Normalizer.Form.NFC)
     }
 
     private val lock = Any()
@@ -48,9 +51,6 @@ class SmsFeedbackManager private constructor(private val context: Context) {
     private var loaded = false
 
     private fun feedbackFile(): File = File(context.filesDir, FEEDBACK_FILE)
-
-    private fun normalize(text: String): String =
-        Normalizer.normalize(text.trim().replace(Regex("\\s+"), " "), Normalizer.Form.NFC)
 
     private fun parseLine(line: String): SmsFeedbackEntry? {
         if (line.isBlank()) return null
