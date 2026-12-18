@@ -37,7 +37,7 @@
     <string name="must_pick_time_in_the_future">必须选择未来的时间</string>
     <string name="schedule_send_warning">保持手机开机，并确保应用后台不被终止。</string>
     <string name="update_message">更新信息</string>
-    <string name="send_now\">立即发送</string>
+    <string name="send_now">立即发送</string>
     <string name="message_details">信息详情</string>
     <string name="message_details_sender">发送者</string>
     <string name="message_details_receiver">接收者</string>
@@ -108,7 +108,7 @@
     <string name="faq_2_title">对方收不到我的彩信，我能做些什么吗？</string>
     <string name="faq_2_text">彩信大小受运营商限制，您可以在应用设置中尝试设置较小的限制。</string>
     <string name="faq_3_title">本应用支持定时信息吗？</string>
-    <string name="faq_3_text\">是的，您可以长按发送按钮并选择所需的日期和时间来安排将来发送的信息。</string>
+    <string name="faq_3_text">是的，您可以长按发送按钮并选择所需的日期和时间来安排将来发送的信息。</string>
     <string name="enable_custom_notifications">启用自定义通知</string>
     <string name="app_launcher_name">信息</string>
     <string name="import_blocked_keywords">导入屏蔽关键词</string>
@@ -154,7 +154,7 @@
     <string name="sms_preparation_error_details">%1$s (A%2$d)</string>
     <string name="mms_error_invalid_apn">未发送消息。检查 APN 设置</string>
     <string name="mms_error_connection">未发送消息：联系不上运营商</string>
-    <string name="mms_error_http\">未发送消息：运营商请求失败</string>
+    <string name="mms_error_http">未发送消息：运营商请求失败</string>
     <string name="mms_error_io">未发送消息：无法访问其内容</string>
     <string name="mms_error_configuration">未发送消息：运营商设置不可用</string>
     <string name="mms_error_no_network">未发送消息：无数据连接</string>
@@ -181,7 +181,7 @@
     <string name="marked_as_otp">已标记为验证码短信并保存至 AI 训练集</string>
     <string name="marked_as_normal">已标记为正常短信并保存至 AI 训练集</string>
     <string name="test_ai_classifier">测试 AI 识别效果</string>
-    <string name="test_ai_classifier_summary\">输入或粘贴短信文本，实时查看三分类概率与验证码提取</string>
+    <string name="test_ai_classifier_summary">输入或粘贴短信文本，实时查看三分类概率与验证码提取</string>
     <string name="test_ai_input_hint">请粘贴或输入要测试的短信内容...</string>
     <string name="test_ai_run">开始识别</string>
     <string name="ai_feedback_save_failed">AI 反馈样本保存失败</string>
@@ -190,7 +190,7 @@
     <string name="manage_ai_feedback">管理 AI 标注样本</string>
     <string name="manage_ai_feedback_summary">已保存 %d 条样本 · 点击查看、改标或删除</string>
     <string name="manage_ai_feedback_empty_summary">暂无已标注样本</string>
-    <string name="ai_dataset_count_since_export">已标注 %1$d 条（上次导出后新增 %2$d 条）</string>
+    <string name="ai_dataset_count_since_export">%1$d 条（上次导出后新增 %2$d 条）</string>
     <string name="ai_badge_spam">已标·垃圾</string>
     <string name="ai_badge_otp">已标·验证码</string>
     <string name="ai_badge_normal">已标·正常</string>
@@ -208,7 +208,7 @@
     <string name="ai_feedback_clear_all">清空全部标注</string>
     <string name="ai_feedback_clear_all_confirm">确定要清空所有已保存的 AI 标注吗？（不会删除手机里的短信本身）</string>
     <string name="ai_feedback_cleared">已清空全部 AI 标注</string>
-    <string name="ai_feedback_delete\">删除</string>
+    <string name="ai_feedback_delete">删除</string>
     <string name="local_ai_train_menu">本地训练 AI 模型</string>
     <string name="local_ai_reset_menu">重置本地 AI 权重</string>
     <string name="local_ai_train_title">手机本地 AI 训练</string>

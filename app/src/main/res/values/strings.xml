@@ -157,7 +157,7 @@
     <string name="sms_preparation_error_details">%1$s (A%2$d)</string>
     <string name="mms_error_invalid_apn">Message not sent. Check APN settings</string>
     <string name="mms_error_connection">Message not sent: couldn\'t reach carrier</string>
-    <string name="mms_error_http\">Message not sent: carrier request failed</string>
+    <string name="mms_error_http">Message not sent: carrier request failed</string>
     <string name="mms_error_io">Message not sent: couldn\'t access its content</string>
     <string name="mms_error_configuration">Message not sent: carrier settings unavailable</string>
     <string name="mms_error_no_network">Message not sent: no data connection</string>
