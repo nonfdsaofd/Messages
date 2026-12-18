@@ -56,7 +56,6 @@
     <string name="no_archived_conversations">未找到已归档的对话</string>
     <string name="archive_emptied_successfully">已成功清空归档</string>
     <string name="empty_archive_confirmation">是否确定要清空归档？所有已归档的对话都将永久丢失。</string>
-    <string name="keep_conversations_archived">保持对话归档状态</string>
     <string name="restore">恢复</string>
     <string name="restore_all_messages">恢复所有信息</string>
     <string name="empty_recycle_bin_messages_confirmation">是否确定要清空回收站？信息将会永久丢失。</string>
