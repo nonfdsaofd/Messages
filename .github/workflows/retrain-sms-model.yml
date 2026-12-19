@@ -53,6 +53,9 @@ jobs:
       - name: Verify TFLite model
         run: python3 ml/verify_model.py
 
+      - name: Generate stratified base_val.jsonl asset
+        run: python3 ml/generate_base_val.py
+
       - name: Commit updated model assets to main
         run: |
           git config user.name "github-actions[bot]"
