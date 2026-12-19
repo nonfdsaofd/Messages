@@ -6,21 +6,12 @@ on:
       tag_name:
         description: GitHub Release tag to create
         required: true
-        default: "1.10.4"
+        default: "1.10.7"
         type: string
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - "**/*.md"
-      - "fastlane/**"
-      - "graphics/**"
-    tags:
-      - "[0-9]*"
 
 concurrency:
   group: build-apk-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
