@@ -11,3 +11,4 @@ keystore.properties
 fastlane/fastlane.json
 fastlane/report.xml
 .kotlin/
+/app/src/main/assets/base_val.jsonl
