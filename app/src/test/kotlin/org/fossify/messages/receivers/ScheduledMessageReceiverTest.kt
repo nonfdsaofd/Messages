@@ -134,4 +134,39 @@ class ScheduledMessageReceiverTest {
         assertTrue(lateSuccessCalled.await(2, java.util.concurrent.TimeUnit.SECONDS))
         assertEquals(1, lateSuccessCount.get())
     }
+
+    @Test
+    fun dispatchSynchronously_invokesOnLateFailureWhenInFlightExceedsGraceTimeoutAndThrows() {
+        val started = CountDownLatch(1)
+        val allowFail = CountDownLatch(1)
+        val lateFailureCalled = CountDownLatch(1)
+        val lateSuccessCalled = AtomicBoolean(false)
+        var capturedError: Throwable? = null
+
+        val completedInTime = ScheduledMessageReceiver.dispatchSynchronously(
+            post = { runnable ->
+                Thread(runnable).start()
+                started.await()
+                true
+            },
+            action = {
+                started.countDown()
+                allowFail.await()
+                throw RuntimeException("Late SMS send failure")
+            },
+            messageId = 7L,
+            timeoutMs = 15L,
+            runningGraceTimeoutMs = 20L,
+            onLateSuccess = { lateSuccessCalled.set(true) },
+            onLateFailure = { err ->
+                capturedError = err
+                lateFailureCalled.countDown()
+            },
+        )
+        assertFalse(completedInTime)
+        allowFail.countDown()
+        assertTrue(lateFailureCalled.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertFalse(lateSuccessCalled.get())
+        assertEquals("Late SMS send failure", capturedError?.message)
+    }
 }

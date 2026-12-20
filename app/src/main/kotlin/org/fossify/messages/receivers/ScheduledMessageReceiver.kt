@@ -91,6 +91,10 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
                         }
                     }
                 },
+                onLateFailure = { error ->
+                    Log.e(TAG, "Scheduled message dispatch failed after grace timeout messageId=$messageId", error)
+                    context.showErrorToast(error.localizedMessage ?: error.javaClass.simpleName)
+                },
             )
             if (completedInTime) {
                 cleanupScheduledRecord()
@@ -114,7 +118,7 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
          * Dispatches [action] via [post] and waits for completion.
          * Returns true if [action] finished within the wait window without throwing.
          * Returns false if [action] had already started and is still running past the grace timeout;
-         * in that case [onLateSuccess] is invoked once if [action] later finishes without throwing.
+         * in that case [onLateSuccess] or [onLateFailure] is invoked once when [action] finishes.
          */
         internal fun dispatchSynchronously(
             post: (Runnable) -> Boolean,
@@ -123,6 +127,7 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
             timeoutMs: Long = 30_000L,
             runningGraceTimeoutMs: Long = 15_000L,
             onLateSuccess: (() -> Unit)? = null,
+            onLateFailure: ((Throwable) -> Unit)? = null,
         ): Boolean {
             val latch = CountDownLatch(1)
             val dispatchState = AtomicInteger(STATE_PENDING)
@@ -133,16 +138,20 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
                 if (!dispatchState.compareAndSet(STATE_PENDING, STATE_RUNNING)) {
                     return@Runnable
                 }
-                var succeeded = false
+                var thrown: Throwable? = null
                 try {
                     action()
-                    succeeded = true
                 } catch (t: Throwable) {
+                    thrown = t
                     dispatchError.set(t)
                 } finally {
                     latch.countDown()
-                    if (succeeded && waiterTimedOutWhileRunning.get()) {
-                        onLateSuccess?.invoke()
+                    if (waiterTimedOutWhileRunning.get()) {
+                        if (thrown == null) {
+                            onLateSuccess?.invoke()
+                        } else {
+                            onLateFailure?.invoke(thrown)
+                        }
                     }
                 }
             })
@@ -156,8 +165,9 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
                 }
                 if (!latch.await(runningGraceTimeoutMs, TimeUnit.MILLISECONDS)) {
                     waiterTimedOutWhileRunning.set(true)
-                    // If the runnable finished right as we flipped the flag, avoid dropping onLateSuccess.
-                    if (latch.count == 0L && dispatchError.get() == null) {
+                    // If the runnable finished right as we flipped the flag, handle its result inline.
+                    if (latch.count == 0L) {
+                        dispatchError.get()?.let { throw it }
                         return true
                     }
                     return false
