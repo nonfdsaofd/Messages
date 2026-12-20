@@ -169,4 +169,43 @@ class ScheduledMessageReceiverTest {
         assertFalse(lateSuccessCalled.get())
         assertEquals("Late SMS send failure", capturedError?.message)
     }
+
+    @Test
+    fun dispatchSynchronously_handlesFailureExactlyOnceUnderTimeoutRace() {
+        repeat(50) { i ->
+            val started = CountDownLatch(1)
+            val lateFailureDone = CountDownLatch(1)
+            val lateFailureCount = AtomicInteger(0)
+            var waiterThrew = false
+            val completed = try {
+                ScheduledMessageReceiver.dispatchSynchronously(
+                    post = { runnable ->
+                        Thread(runnable).start()
+                        started.await()
+                        true
+                    },
+                    action = {
+                        started.countDown()
+                        Thread.sleep(2L)
+                        throw RuntimeException("Race failure $i")
+                    },
+                    messageId = 100L + i,
+                    timeoutMs = 0L,
+                    runningGraceTimeoutMs = 2L,
+                    onLateFailure = {
+                        lateFailureCount.incrementAndGet()
+                        lateFailureDone.countDown()
+                    },
+                )
+            } catch (e: RuntimeException) {
+                waiterThrew = true
+                false
+            }
+            if (!waiterThrew && !completed) {
+                assertTrue(lateFailureDone.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            }
+            val totalReports = (if (waiterThrew) 1 else 0) + lateFailureCount.get()
+            assertEquals("Iteration $i reported failure $totalReports times", 1, totalReports)
+        }
+    }
 }
