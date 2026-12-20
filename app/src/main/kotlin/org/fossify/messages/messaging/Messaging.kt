@@ -35,8 +35,8 @@ fun Context.isLongMmsMessage(text: String, settings: Settings = getSendMessageSe
     return numPages > settings.sendLongAsMmsAfter && settings.sendLongAsMms
 }
 
-/** Sends the message using the in-app SmsManager API wrappers if it's an SMS or using android-smsmms for MMS. */
-fun Context.sendMessageCompat(
+/** Sends the message and propagates any SMS/MMS error to the caller instead of showing a toast. */
+fun Context.sendMessageCompatOrThrow(
     text: String,
     addresses: List<String>,
     subId: Int?,
@@ -52,58 +52,69 @@ fun Context.sendMessageCompat(
     val isMms = attachments.isNotEmpty() || isLongMmsMessage(text, settings)
             || addresses.size > 1 && settings.group
     if (isMms) {
-        // we send all MMS attachments separately to reduces the chances of hitting provider MMS limit.
+        // we send all MMS attachments separately to reduce the chances of hitting provider MMS limit.
         if (attachments.isNotEmpty()) {
             val lastIndex = attachments.lastIndex
             if (attachments.size > 1) {
                 for (i in 0 until lastIndex) {
                     val attachment = attachments[i]
-                    messagingUtils.sendMmsMessage("", addresses, attachment, settings, messageId)
+                    messagingUtils.sendMmsMessage("", addresses, attachment, settings, messageId, throwOnError = true)
                 }
             }
 
             val lastAttachment = attachments[lastIndex]
-            messagingUtils.sendMmsMessage(text, addresses, lastAttachment, settings, messageId)
+            messagingUtils.sendMmsMessage(text, addresses, lastAttachment, settings, messageId, throwOnError = true)
         } else {
-            messagingUtils.sendMmsMessage(text, addresses, null, settings, messageId)
+            messagingUtils.sendMmsMessage(text, addresses, null, settings, messageId, throwOnError = true)
         }
     } else {
-        try {
-            messagingUtils.sendSmsMessage(
-                text = text,
-                addresses = addresses.toSet(),
-                subId = settings.subscriptionId,
-                requireDeliveryReport = settings.deliveryReports,
-                messageId = messageId
-            )
-        } catch (e: SmsException) {
-            when (e.errorCode) {
-                EMPTY_DESTINATION_ADDRESS -> toast(
-                    id = R.string.empty_destination_address,
-                    length = LENGTH_LONG
-                )
-
-                ERROR_PERSISTING_MESSAGE -> toast(
-                    id = R.string.unable_to_save_message,
-                    length = LENGTH_LONG
-                )
-
-                ERROR_SENDING_MESSAGE -> toast(
-                    msg = getString(
-                        R.string.sms_preparation_error_details,
-                        getString(R.string.message_not_sent_short),
-                        e.errorCode
-                    ),
-                    length = LENGTH_LONG
-                )
-            }
-        } catch (e: Exception) {
-            showErrorToast(e)
-        }
+        messagingUtils.sendSmsMessage(
+            text = text,
+            addresses = addresses.toSet(),
+            subId = settings.subscriptionId,
+            requireDeliveryReport = settings.deliveryReports,
+            messageId = messageId
+        )
     }
     ensureBackgroundThread {
         val threadId = getThreadId(addresses.toSet())
         shortcutHelper.reportSendMessageUsage(threadId)
+    }
+}
+
+/** Sends the message using the in-app SmsManager API wrappers if it's an SMS or using android-smsmms for MMS. */
+fun Context.sendMessageCompat(
+    text: String,
+    addresses: List<String>,
+    subId: Int?,
+    attachments: List<Attachment>,
+    messageId: Long? = null
+) {
+    try {
+        sendMessageCompatOrThrow(text, addresses, subId, attachments, messageId)
+    } catch (e: SmsException) {
+        when (e.errorCode) {
+            EMPTY_DESTINATION_ADDRESS -> toast(
+                id = R.string.empty_destination_address,
+                length = LENGTH_LONG
+            )
+
+            ERROR_PERSISTING_MESSAGE -> toast(
+                id = R.string.unable_to_save_message,
+                length = LENGTH_LONG
+            )
+
+            ERROR_SENDING_MESSAGE -> toast(
+                msg = getString(
+                    R.string.sms_preparation_error_details,
+                    getString(R.string.message_not_sent_short),
+                    e.errorCode
+                ),
+                length = LENGTH_LONG
+            )
+        }
+    } catch (e: Exception) {
+        showErrorToast(e)
     }
 }
 
