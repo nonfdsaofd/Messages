@@ -71,9 +71,9 @@ class SmsAiClassifier private constructor(private val context: Context) {
     fun warmup() {
         try {
             ensureInitialized()
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to warm up TFLite SMS classifier", e)
-            throw e
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to warm up TFLite SMS classifier", t)
+            throw t
         }
     }
 
@@ -185,14 +185,23 @@ class SmsAiClassifier private constructor(private val context: Context) {
         return result
     }
 
+    /**
+     * Runs TFLite inference and catches both [Exception] and native linkage errors
+     * (e.g. [UnsatisfiedLinkError] on host JVM Robolectric tests where libtensorflowlite_jni is unavailable).
+     */
+    private fun runInferenceWithFallback(body: String): Pair<FloatArray, String?> {
+        return try {
+            runInference(body) to null
+        } catch (t: Throwable) {
+            if (t is Error && t !is UnsatisfiedLinkError) throw t
+            Log.e(TAG, "TFLite inference failed", t)
+            floatArrayOf(1f, 0f, 0f) to "${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+
     internal fun classifyBaseProbs(body: String): FloatArray {
         if (body.isBlank()) return floatArrayOf(1f, 0f, 0f)
-        return try {
-            runInference(body)
-        } catch (e: Exception) {
-            Log.e(TAG, "TFLite inference failed", e)
-            floatArrayOf(1f, 0f, 0f)
-        }
+        return runInferenceWithFallback(body).first
     }
 
     fun classify(body: String): SmsClassificationResult {
@@ -218,16 +227,8 @@ class SmsAiClassifier private constructor(private val context: Context) {
             )
         }
 
-        var tfliteFailed = false
-        var tfliteError: String? = null
-        val baseProbs = try {
-            runInference(body)
-        } catch (e: Exception) {
-            Log.e(TAG, "TFLite inference failed", e)
-            tfliteFailed = true
-            tfliteError = "${e.javaClass.simpleName}: ${e.message}"
-            floatArrayOf(1f, 0f, 0f)
-        }
+        val (baseProbs, tfliteError) = runInferenceWithFallback(body)
+        val tfliteFailed = tfliteError != null
 
         val probs = if (!tfliteFailed) {
             LocalResidualClassifier.getInstance(context).applyIfTrained(body, baseProbs)
