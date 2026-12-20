@@ -2,6 +2,8 @@
 
 package org.fossify.messages.extensions
 
+import android.util.Log
+
 fun String.getExtensionFromMimeType(): String {
     return when (lowercase()) {
         "image/png" -> ".png"
@@ -80,7 +82,8 @@ fun String.fixUtf8Mojibake(): String {
             .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
             .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE)
         decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w("StringExtensions", "Failed to repair UTF-8 mojibake snippet", e)
         this
     }
 }
