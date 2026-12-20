@@ -133,6 +133,7 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
             val dispatchState = AtomicInteger(STATE_PENDING)
             val dispatchError = AtomicReference<Throwable?>(null)
             val waiterTimedOutWhileRunning = AtomicBoolean(false)
+            val completionHandled = AtomicBoolean(false)
             val posted = post(Runnable {
                 // Skip execution if the receiver already timed out before this runnable started.
                 if (!dispatchState.compareAndSet(STATE_PENDING, STATE_RUNNING)) {
@@ -146,7 +147,7 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
                     dispatchError.set(t)
                 } finally {
                     latch.countDown()
-                    if (waiterTimedOutWhileRunning.get()) {
+                    if (waiterTimedOutWhileRunning.get() && completionHandled.compareAndSet(false, true)) {
                         if (thrown == null) {
                             onLateSuccess?.invoke()
                         } else {
@@ -166,7 +167,7 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
                 if (!latch.await(runningGraceTimeoutMs, TimeUnit.MILLISECONDS)) {
                     waiterTimedOutWhileRunning.set(true)
                     // If the runnable finished right as we flipped the flag, handle its result inline.
-                    if (latch.count == 0L) {
+                    if (latch.count == 0L && completionHandled.compareAndSet(false, true)) {
                         dispatchError.get()?.let { throw it }
                         return true
                     }
