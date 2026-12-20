@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.messages.extensions.conversationsDB
@@ -36,7 +37,8 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
             } finally {
                 try {
                     if (wakelock.isHeld) wakelock.release()
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to release wakelock in ScheduledMessageReceiver", e)
                 }
 
                 pendingResult.finish()
@@ -50,8 +52,8 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
         val message = try {
             context.messagesDB.getScheduledMessageWithId(threadId, messageId)
         } catch (e: Exception) {
-            e.printStackTrace()
-            return
+            Log.e(TAG, "Failed to load scheduled message threadId=$threadId messageId=$messageId", e)
+            throw e
         }
 
         val addresses = message.participants.getAddresses()
@@ -68,11 +70,13 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
             refreshMessages()
             refreshConversations()
         } catch (e: Exception) {
+            Log.e(TAG, "Failed to dispatch scheduled message messageId=$messageId", e)
             context.showErrorToast(e)
-        } catch (e: Error) {
-            context.showErrorToast(
-                e.localizedMessage ?: context.getString(org.fossify.commons.R.string.unknown_error_occurred)
-            )
+            throw e
         }
+    }
+
+    companion object {
+        private const val TAG = "ScheduledMsgReceiver"
     }
 }

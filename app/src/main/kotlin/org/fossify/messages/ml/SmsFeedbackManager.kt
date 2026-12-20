@@ -22,6 +22,7 @@ data class SmsFeedbackEntry(
 class SmsFeedbackManager private constructor(private val context: Context) {
 
     companion object {
+        private const val TAG = "SmsFeedbackManager"
         private const val FEEDBACK_FILE = "sms_feedback_dataset.jsonl"
 
         // This singleton is constructed with context.applicationContext, never an Activity.
@@ -46,7 +47,7 @@ class SmsFeedbackManager private constructor(private val context: Context) {
     }
 
     private val lock = Any()
-    private val overrideMap = HashMap<String, Int>()
+    // Single source of truth for all feedback entries and label overrides.
     private val entriesMap = LinkedHashMap<String, SmsFeedbackEntry>()
     private var loaded = false
 
@@ -54,12 +55,15 @@ class SmsFeedbackManager private constructor(private val context: Context) {
 
     private fun parseLine(line: String): SmsFeedbackEntry? {
         if (line.isBlank()) return null
-        return runCatching {
+        return try {
             val obj = JSONObject(line)
             val rawText = obj.optString("text", "").trim()
             val key = normalize(rawText)
             val lbl = obj.optInt("label", -1)
-            if (key.isEmpty() || lbl !in 0..2) return@runCatching null
+            if (key.isEmpty() || lbl !in 0..2) {
+                Log.w(TAG, "Skipping invalid SMS feedback entry (empty text or invalid label=$lbl)")
+                return null
+            }
             SmsFeedbackEntry(
                 key = key,
                 text = rawText,
@@ -68,7 +72,10 @@ class SmsFeedbackManager private constructor(private val context: Context) {
                 modelPred = obj.optString("model_pred", ""),
                 timestamp = obj.optLong("timestamp", 0L)
             )
-        }.getOrNull()
+        } catch (e: Exception) {
+            Log.w(TAG, "Skipping corrupted SMS feedback JSON line", e)
+            null
+        }
     }
 
     private fun entryToJson(entry: SmsFeedbackEntry): String = JSONObject().apply {
@@ -89,23 +96,40 @@ class SmsFeedbackManager private constructor(private val context: Context) {
         writeAtomically(file, content.toByteArray(Charsets.UTF_8))
     }
 
+    /**
+     * Applies [mutate] to a staged copy of [entriesMap], persists atomically,
+     * and swaps in-memory state only after a durable write succeeds.
+     */
+    private fun <R> mutateAndPersist(mutate: (LinkedHashMap<String, SmsFeedbackEntry>) -> Pair<Boolean, R>): R {
+        ensureLoaded()
+        synchronized(lock) {
+            val updated = LinkedHashMap(entriesMap)
+            val (dirty, result) = mutate(updated)
+            if (dirty) {
+                persistEntriesLocked(feedbackFile(), updated.values)
+                entriesMap.clear()
+                entriesMap.putAll(updated)
+            }
+            return result
+        }
+    }
+
     private fun ensureLoaded() {
         if (loaded) return
         synchronized(lock) {
             if (loaded) return
             val file = feedbackFile()
             if (file.exists() || File("${file.path}.bak").exists()) {
-                runCatching {
+                try {
                     AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).useLines { lines ->
                         lines.forEach { line ->
                             val parsed = parseLine(line) ?: return@forEach
-                            overrideMap[parsed.key] = parsed.label
                             entriesMap.remove(parsed.key)
                             entriesMap[parsed.key] = parsed
                         }
                     }
-                }.onFailure {
-                    Log.e("SmsFeedbackManager", "Unable to load SMS feedback", it)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Unable to load SMS feedback", e)
                 }
             }
             loaded = true
@@ -115,7 +139,7 @@ class SmsFeedbackManager private constructor(private val context: Context) {
     fun getOverrideLabel(body: String): Int? {
         ensureLoaded()
         synchronized(lock) {
-            return overrideMap[normalize(body)]
+            return entriesMap[normalize(body)]?.label
         }
     }
 
@@ -142,8 +166,7 @@ class SmsFeedbackManager private constructor(private val context: Context) {
      */
     fun recordFeedback(sender: String, body: String, label: Int, modelPred: String): Boolean {
         if (body.isBlank() || label !in 0..2) return false
-        return runCatching {
-            ensureLoaded()
+        return try {
             val key = normalize(body)
             val newEntry = SmsFeedbackEntry(
                 key = key,
@@ -153,96 +176,74 @@ class SmsFeedbackManager private constructor(private val context: Context) {
                 modelPred = modelPred,
                 timestamp = System.currentTimeMillis()
             )
-            synchronized(lock) {
-                val updated = LinkedHashMap(entriesMap)
+            mutateAndPersist { updated ->
                 updated.remove(key)
                 updated[key] = newEntry
-                persistEntriesLocked(feedbackFile(), updated.values)
-                entriesMap.clear()
-                entriesMap.putAll(updated)
-                overrideMap[key] = label
+                true to true
             }
-            true
-        }.onFailure {
-            Log.e("SmsFeedbackManager", "Unable to persist SMS feedback", it)
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to persist SMS feedback", e)
+            false
+        }
     }
 
     fun removeFeedback(body: String): SmsFeedbackEntry? {
         if (body.isBlank()) return null
-        ensureLoaded()
         val key = normalize(body)
-        return runCatching {
-            synchronized(lock) {
-                val existing = entriesMap[key] ?: return null
-                val updated = LinkedHashMap(entriesMap)
-                updated.remove(key)
-                persistEntriesLocked(feedbackFile(), updated.values)
-                entriesMap.remove(key)
-                overrideMap.remove(key)
-                existing
+        return try {
+            mutateAndPersist { updated ->
+                val existing = updated.remove(key) ?: return@mutateAndPersist false to null
+                true to existing
             }
-        }.onFailure {
-            Log.e("SmsFeedbackManager", "Unable to remove SMS feedback", it)
-        }.getOrNull()
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to remove SMS feedback", e)
+            null
+        }
     }
 
     fun removeFeedbackBatch(bodies: List<String>): Int {
         if (bodies.isEmpty()) return 0
-        ensureLoaded()
         val keys = bodies.filter { it.isNotBlank() }.map { normalize(it) }.toSet()
         if (keys.isEmpty()) return 0
-        return runCatching {
-            synchronized(lock) {
-                val removedKeys = keys.filter { entriesMap.containsKey(it) }
-                if (removedKeys.isEmpty()) return 0
-                val updated = LinkedHashMap(entriesMap)
+        return try {
+            mutateAndPersist { updated ->
+                val removedKeys = keys.filter { updated.containsKey(it) }
+                if (removedKeys.isEmpty()) return@mutateAndPersist false to 0
                 removedKeys.forEach { updated.remove(it) }
-                persistEntriesLocked(feedbackFile(), updated.values)
-                removedKeys.forEach {
-                    entriesMap.remove(it)
-                    overrideMap.remove(it)
-                }
-                removedKeys.size
+                true to removedKeys.size
             }
-        }.onFailure {
-            Log.e("SmsFeedbackManager", "Unable to batch remove SMS feedback", it)
-        }.getOrDefault(0)
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to batch remove SMS feedback", e)
+            0
+        }
     }
 
     fun restoreEntry(entry: SmsFeedbackEntry): Boolean {
         if (entry.text.isBlank() || entry.label !in 0..2) return false
-        return runCatching {
-            ensureLoaded()
+        return try {
             val key = normalize(entry.text)
             val normalizedEntry = entry.copy(key = key)
-            synchronized(lock) {
-                val updated = LinkedHashMap(entriesMap)
+            mutateAndPersist { updated ->
                 updated.remove(key)
                 updated[key] = normalizedEntry
-                persistEntriesLocked(feedbackFile(), updated.values)
-                entriesMap.clear()
-                entriesMap.putAll(updated)
-                overrideMap[key] = normalizedEntry.label
+                true to true
             }
-            true
-        }.onFailure {
-            Log.e("SmsFeedbackManager", "Unable to restore SMS feedback", it)
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to restore SMS feedback", e)
+            false
+        }
     }
 
     fun clearAll(): Boolean {
-        return runCatching {
-            ensureLoaded()
-            synchronized(lock) {
-                persistEntriesLocked(feedbackFile(), emptyList())
-                entriesMap.clear()
-                overrideMap.clear()
+        return try {
+            mutateAndPersist { updated ->
+                updated.clear()
+                true to true
             }
-            true
-        }.onFailure {
-            Log.e("SmsFeedbackManager", "Unable to clear SMS feedback", it)
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to clear SMS feedback", e)
+            false
+        }
     }
 
     private fun writeAtomically(file: File, content: ByteArray) {
@@ -261,7 +262,6 @@ class SmsFeedbackManager private constructor(private val context: Context) {
 
     internal fun resetForTest() {
         synchronized(lock) {
-            overrideMap.clear()
             entriesMap.clear()
             loaded = false
         }
@@ -273,7 +273,7 @@ class SmsFeedbackManager private constructor(private val context: Context) {
     fun getFeedbackCount(): Int {
         ensureLoaded()
         synchronized(lock) {
-            return overrideMap.size
+            return entriesMap.size
         }
     }
 
@@ -281,13 +281,20 @@ class SmsFeedbackManager private constructor(private val context: Context) {
         ensureLoaded()
         synchronized(lock) {
             val file = feedbackFile()
-            return runCatching {
+            return try {
                 val hasSavedFile = file.exists() || File("${file.path}.bak").exists()
                 val content = if (hasSavedFile) AtomicFile(file).openRead().use { it.readBytes() } else byteArrayOf()
-                val output = context.contentResolver.openOutputStream(uri) ?: return -1
+                val output = context.contentResolver.openOutputStream(uri)
+                if (output == null) {
+                    Log.e(TAG, "Unable to open output stream for SMS feedback export: $uri")
+                    return -1
+                }
                 output.use { out -> out.write(content) }
-                overrideMap.size
-            }.getOrElse { -1 }
+                entriesMap.size
+            } catch (e: Exception) {
+                Log.e(TAG, "Unable to export SMS feedback to $uri", e)
+                -1
+            }
         }
     }
 }

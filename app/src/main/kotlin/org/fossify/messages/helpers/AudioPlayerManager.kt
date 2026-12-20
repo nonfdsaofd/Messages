@@ -13,10 +13,12 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.core.content.ContextCompat
 import org.fossify.commons.helpers.ensureBackgroundThread
 
 object AudioPlayerManager {
+    private const val TAG = "AudioPlayerManager"
     private const val PROGRESS_INTERVAL_MS = 200L
 
     interface AudioPlayerListener {
@@ -64,7 +66,8 @@ object AudioPlayerManager {
                 val position = player.currentPosition
                 currentListeners.forEach { it.onProgressUpdated(position) }
                 handler.postDelayed(this, PROGRESS_INTERVAL_MS)
-            } catch (_: IllegalStateException) {
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "Failed to read playback progress", e)
                 playbackFailed()
             }
         }
@@ -99,7 +102,8 @@ object AudioPlayerManager {
                 mediaPlayer?.seekTo(positionMs)
             }
             currentListeners.forEach { it.onProgressUpdated(positionMs) }
-        } catch (_: IllegalStateException) {
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Failed to seek playback for $uri", e)
             playbackFailed()
         }
     }
@@ -115,7 +119,8 @@ object AudioPlayerManager {
                 } finally {
                     retriever.release()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to read audio duration for $uri", e)
                 0
             }
             handler.post { onResult(duration) }
@@ -155,7 +160,8 @@ object AudioPlayerManager {
             handler.removeCallbacks(progressRunnable)
             if (playing) handler.post(progressRunnable)
             true
-        } catch (_: IllegalStateException) {
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Failed to attach listener for $uri", e)
             playbackFailed()
             false
         }
@@ -187,7 +193,8 @@ object AudioPlayerManager {
                 setDataSource(context, uri)
                 prepareAsync()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to prepare audio playback for $uri", e)
             playbackFailed()
         }
     }
@@ -210,7 +217,8 @@ object AudioPlayerManager {
             currentListeners.forEach { it.onPlaybackStateChanged(true) }
             handler.removeCallbacks(progressRunnable)
             if (currentListeners.isNotEmpty()) handler.post(progressRunnable)
-        } catch (_: IllegalStateException) {
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Failed to start audio playback", e)
             playbackFailed()
         }
     }
@@ -227,7 +235,8 @@ object AudioPlayerManager {
             noisyReceiverContext = null
             audioManager?.abandonAudioFocusRequest(focusRequest)
             currentListeners.forEach { it.onPlaybackStateChanged(false) }
-        } catch (_: IllegalStateException) {
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Failed to pause audio playback", e)
             playbackFailed()
         }
     }

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.Telephony.Mms
 import android.provider.Telephony.Sms
 import android.util.Base64
+import android.util.Log
 import com.google.android.mms.pdu_alt.PduHeaders
 import com.klinker.android.send_message.Utils
 import org.fossify.commons.extensions.getLongValue
@@ -21,6 +22,15 @@ class MessagesWriter(private val context: Context) {
     private val INVALID_ID = -1L
     private val contentResolver = context.contentResolver
     private val modifiedThreadIds = mutableSetOf<Long>()
+
+    @SuppressLint("NewApi")
+    private fun mmsAddressUri(messageId: Long): Uri = if (isRPlus()) {
+        Mms.Addr.getAddrUriForMessage(messageId.toString())
+    } else {
+        Uri.parse("content://mms/$messageId/addr")
+    }
+
+    private fun mmsPartUri(messageId: Long): Uri = Uri.parse("content://mms/$messageId/part")
 
     fun writeSmsMessage(smsBackup: SmsBackup) {
         val contentValues = smsBackup.toContentValues()
@@ -102,14 +112,8 @@ class MessagesWriter(private val context: Context) {
         return getMmsId(mmsBackup) != INVALID_ID
     }
 
-    @SuppressLint("NewApi")
     private fun mmsAddressExist(mmsAddress: MmsAddress, messageId: Long): Boolean {
-        val addressUri = if (isRPlus()) {
-            Mms.Addr.getAddrUriForMessage(messageId.toString())
-        } else {
-            Uri.parse("content://mms/$messageId/addr")
-        }
-
+        val addressUri = mmsAddressUri(messageId)
         val projection = arrayOf(Mms.Addr._ID)
         val selection = "${Mms.Addr.TYPE} = ? AND ${Mms.Addr.ADDRESS} = ? AND ${Mms.Addr.MSG_ID} = ?"
         val selectionArgs = arrayOf(
@@ -124,46 +128,40 @@ class MessagesWriter(private val context: Context) {
         return exists
     }
 
-    @SuppressLint("NewApi")
     private fun writeMmsAddress(mmsAddress: MmsAddress, messageId: Long) {
         if (!mmsAddressExist(mmsAddress, messageId)) {
-            val addressUri = if (isRPlus()) {
-                Mms.Addr.getAddrUriForMessage(messageId.toString())
-            } else {
-                Uri.parse("content://mms/$messageId/addr")
-            }
-
+            val addressUri = mmsAddressUri(messageId)
             val contentValues = mmsAddress.toContentValues()
             contentValues.put(Mms.Addr.MSG_ID, messageId)
             contentResolver.insert(addressUri, contentValues)
         }
     }
 
-    @SuppressLint("NewApi")
     private fun writeMmsPart(mmsPart: MmsPart, messageId: Long) {
         if (!mmsPartExist(mmsPart, messageId)) {
-            val uri = Uri.parse("content://mms/${messageId}/part")
+            val uri = mmsPartUri(messageId)
             val contentValues = mmsPart.toContentValues()
             contentValues.put(Mms.Part.MSG_ID, messageId)
             val partUri = contentResolver.insert(uri, contentValues)
-            try {
-                if (partUri != null) {
-                    if (mmsPart.isNonText()) {
-                        contentResolver.openOutputStream(partUri).use {
-                            val arr = Base64.decode(mmsPart.data, Base64.DEFAULT)
-                            it!!.write(arr)
-                        }
+            if (partUri != null && mmsPart.isNonText()) {
+                try {
+                    val outputStream = checkNotNull(contentResolver.openOutputStream(partUri)) {
+                        "Unable to open output stream for MMS part $partUri"
                     }
+                    outputStream.use {
+                        val arr = Base64.decode(mmsPart.data, Base64.DEFAULT)
+                        it.write(arr)
+                    }
+                } catch (e: Exception) {
+                    Log.e("MessagesWriter", "Failed to write MMS part data for messageId=$messageId", e)
+                    throw e
                 }
-            } catch (e: Exception) {
-
             }
         }
     }
 
-    @SuppressLint("NewApi")
     private fun mmsPartExist(mmsPart: MmsPart, messageId: Long): Boolean {
-        val uri = Uri.parse("content://mms/${messageId}/part")
+        val uri = mmsPartUri(messageId)
         val projection = arrayOf(Mms.Part._ID)
         val selection = "${Mms.Part.CONTENT_LOCATION} = ? AND ${Mms.Part.CONTENT_TYPE} = ? AND ${Mms.Part.MSG_ID} = ? AND ${Mms.Part.CONTENT_ID} = ?"
         val selectionArgs = arrayOf(

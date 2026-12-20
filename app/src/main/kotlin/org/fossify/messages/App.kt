@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
+import android.util.Log
 import org.fossify.commons.FossifyApp
 import org.fossify.commons.extensions.hasPermission
 import org.fossify.commons.helpers.PERMISSION_READ_CONTACTS
@@ -23,10 +24,12 @@ class App : FossifyApp() {
                 ContactsContract.Contacts.CONTENT_URI,
                 ContactsContract.Data.CONTENT_URI,
                 ContactsContract.DisplayPhoto.CONTENT_URI
-            ).forEach {
+            ).forEach { uri ->
                 try {
-                    contentResolver.registerContentObserver(it, true, contactsObserver)
-                } catch (_: Exception) {
+                    contentResolver.registerContentObserver(uri, true, contactsObserver)
+                } catch (e: Exception) {
+                    Log.e("MessagesApp", "Failed to register contacts observer for $uri", e)
+                    throw e
                 }
             }
         }
