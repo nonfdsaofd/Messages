@@ -3,6 +3,7 @@ package org.fossify.messages.helpers
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.net.Uri
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.widget.SeekBar
@@ -70,7 +71,8 @@ fun ItemAttachmentDocumentBinding.setupDocumentPreview(
                 fileSize.beVisible()
                 fileSize.text = size.formatSize()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("AttachmentPreviews", "Failed to read file size from URI: $uri", e)
             root.post {
                 fileSize.beGone()
             }

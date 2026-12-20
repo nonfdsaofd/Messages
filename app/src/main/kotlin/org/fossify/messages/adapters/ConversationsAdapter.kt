@@ -9,7 +9,11 @@ import org.fossify.commons.extensions.copyToClipboard
 import org.fossify.commons.extensions.launchActivityIntent
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.KEY_PHONE
-import org.fossify.commons.helpers.ensureBackgroundThread
+import android.util.Log
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.views.MyRecyclerView
 import org.fossify.messages.R
 import org.fossify.messages.activities.SimpleActivity
@@ -106,15 +110,14 @@ class ConversationsAdapter(
         val numbersToBlock = getSelectedItems()
         val newList = currentList.toMutableList().apply { removeAll(numbersToBlock) }
 
-        ensureBackgroundThread {
-            numbersToBlock.map { it.phoneNumber }.forEach { number ->
-                activity.addBlockedNumber(number)
+        activity.lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                numbersToBlock.map { it.phoneNumber }.forEach { number ->
+                    activity.addBlockedNumber(number)
+                }
             }
-
-            activity.runOnUiThread {
-                submitList(newList)
-                finishActMode()
-            }
+            submitList(newList)
+            finishActMode()
         }
     }
 
@@ -139,9 +142,7 @@ class ConversationsAdapter(
         val question = String.format(resources.getString(baseString), items)
 
         ConfirmationDialog(activity, question) {
-            ensureBackgroundThread {
-                deleteConversations()
-            }
+            removeSelectedConversations { threadId -> activity.deleteConversation(threadId) }
         }
     }
 
@@ -153,62 +154,32 @@ class ConversationsAdapter(
         val question = String.format(resources.getString(baseString), items)
 
         ConfirmationDialog(activity, question) {
-            ensureBackgroundThread {
-                archiveConversations()
-            }
+            removeSelectedConversations { threadId -> activity.updateConversationArchivedStatus(threadId, true) }
         }
     }
 
-    private fun archiveConversations() {
+    private fun removeSelectedConversations(action: (Long) -> Unit) {
         if (selectedKeys.isEmpty()) {
             return
         }
 
+        val keysSnapshot = selectedKeys.toSet()
         val conversationsToRemove =
-            currentList.filter { selectedKeys.contains(it.hashCode()) } as ArrayList<Conversation>
-        conversationsToRemove.forEach {
-            activity.updateConversationArchivedStatus(it.threadId, true)
-            activity.notificationManager.cancel(it.threadId.hashCode())
-        }
-
-        val newList = try {
-            currentList.toMutableList().apply { removeAll(conversationsToRemove) }
-        } catch (ignored: Exception) {
-            currentList.toMutableList()
-        }
-
-        activity.runOnUiThread {
-            if (newList.none { selectedKeys.contains(it.hashCode()) }) {
-                refreshConversations()
-                finishActMode()
-            } else {
-                submitList(newList)
-                if (newList.isEmpty()) {
-                    refreshConversations()
+            currentList.filter { keysSnapshot.contains(it.hashCode()) } as ArrayList<Conversation>
+        activity.lifecycleScope.launch {
+            val newList = withContext(Dispatchers.IO) {
+                conversationsToRemove.forEach {
+                    action(it.threadId)
+                    activity.notificationManager.cancel(it.threadId.hashCode())
+                }
+                try {
+                    currentList.toMutableList().apply { removeAll(conversationsToRemove) }
+                } catch (e: Exception) {
+                    Log.w("ConversationsAdapter", "Failed to build updated conversation list", e)
+                    currentList.toMutableList()
                 }
             }
-        }
-    }
 
-    private fun deleteConversations() {
-        if (selectedKeys.isEmpty()) {
-            return
-        }
-
-        val conversationsToRemove =
-            currentList.filter { selectedKeys.contains(it.hashCode()) } as ArrayList<Conversation>
-        conversationsToRemove.forEach {
-            activity.deleteConversation(it.threadId)
-            activity.notificationManager.cancel(it.threadId.hashCode())
-        }
-
-        val newList = try {
-            currentList.toMutableList().apply { removeAll(conversationsToRemove) }
-        } catch (ignored: Exception) {
-            currentList.toMutableList()
-        }
-
-        activity.runOnUiThread {
             if (newList.none { selectedKeys.contains(it.hashCode()) }) {
                 refreshConversations()
                 finishActMode()
@@ -222,15 +193,15 @@ class ConversationsAdapter(
     }
 
     private fun renameConversation(conversation: Conversation) {
-        RenameConversationDialog(activity, conversation) {
-            ensureBackgroundThread {
-                val updatedConv = activity.renameConversation(conversation, newTitle = it)
-                activity.runOnUiThread {
-                    finishActMode()
-                    currentList.toMutableList().apply {
-                        set(indexOf(conversation), updatedConv)
-                        updateConversations(this as ArrayList<Conversation>)
-                    }
+        RenameConversationDialog(activity, conversation) { newTitle ->
+            activity.lifecycleScope.launch {
+                val updatedConv = withContext(Dispatchers.IO) {
+                    activity.renameConversation(conversation, newTitle = newTitle)
+                }
+                finishActMode()
+                currentList.toMutableList().apply {
+                    set(indexOf(conversation), updatedConv)
+                    updateConversations(this as ArrayList<Conversation>)
                 }
             }
         }
@@ -243,11 +214,12 @@ class ConversationsAdapter(
 
         val conversationsMarkedAsRead =
             currentList.filter { selectedKeys.contains(it.hashCode()) } as ArrayList<Conversation>
-        ensureBackgroundThread {
-            conversationsMarkedAsRead.filter { conversation -> !conversation.read }.forEach {
-                activity.markThreadMessagesRead(it.threadId)
+        activity.lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                conversationsMarkedAsRead.filter { conversation -> !conversation.read }.forEach {
+                    activity.markThreadMessagesRead(it.threadId)
+                }
             }
-
             refreshConversationsAndFinishActMode()
         }
     }
@@ -259,11 +231,12 @@ class ConversationsAdapter(
 
         val conversationsMarkedAsUnread =
             currentList.filter { selectedKeys.contains(it.hashCode()) } as ArrayList<Conversation>
-        ensureBackgroundThread {
-            conversationsMarkedAsUnread.filter { conversation -> conversation.read }.forEach {
-                activity.markThreadMessagesUnread(it.threadId)
+        activity.lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                conversationsMarkedAsUnread.filter { conversation -> conversation.read }.forEach {
+                    activity.markThreadMessagesUnread(it.threadId)
+                }
             }
-
             refreshConversationsAndFinishActMode()
         }
     }
@@ -306,9 +279,7 @@ class ConversationsAdapter(
     }
 
     private fun refreshConversationsAndFinishActMode() {
-        activity.runOnUiThread {
-            refreshConversations()
-            finishActMode()
-        }
+        refreshConversations()
+        finishActMode()
     }
 }

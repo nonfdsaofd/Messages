@@ -44,7 +44,10 @@ import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.usableScreenSize
 import org.fossify.commons.helpers.FontHelper
 import org.fossify.commons.helpers.SimpleContactsHelper
-import org.fossify.commons.helpers.ensureBackgroundThread
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.views.MyRecyclerView
 import org.fossify.messages.R
 import org.fossify.messages.activities.NewConversationActivity
@@ -307,11 +310,13 @@ class ThreadAdapter(
         val question = String.format(resources.getString(baseString), items)
 
         DeleteConfirmationDialog(activity, question, activity.config.useRecycleBin && !isRecycleBin) { skipRecycleBin ->
-            ensureBackgroundThread {
-                val messagesToRemove = getSelectedItems()
-                if (messagesToRemove.isNotEmpty()) {
-                    val toRecycleBin = !skipRecycleBin && activity.config.useRecycleBin && !isRecycleBin
-                    deleteMessages(messagesToRemove.filterIsInstance<Message>(), toRecycleBin, false)
+            val messagesToRemove = getSelectedItems().filterIsInstance<Message>()
+            if (messagesToRemove.isNotEmpty()) {
+                val toRecycleBin = !skipRecycleBin && activity.config.useRecycleBin && !isRecycleBin
+                activity.lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        deleteMessages(messagesToRemove, toRecycleBin, false)
+                    }
                 }
             }
         }
@@ -332,10 +337,12 @@ class ThreadAdapter(
         val question = String.format(resources.getString(baseString), items)
 
         ConfirmationDialog(activity, question) {
-            ensureBackgroundThread {
-                val messagesToRestore = getSelectedItems()
-                if (messagesToRestore.isNotEmpty()) {
-                    deleteMessages(messagesToRestore.filterIsInstance<Message>(), false, true)
+            val messagesToRestore = getSelectedItems().filterIsInstance<Message>()
+            if (messagesToRestore.isNotEmpty()) {
+                activity.lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        deleteMessages(messagesToRestore, false, true)
+                    }
                 }
             }
         }
@@ -392,22 +399,22 @@ class ThreadAdapter(
                 setOnClickListener(null)
 
                 if (message.isReceivedMessage() && activity.config.enableAiOtp) {
-                    ensureBackgroundThread {
-                        val result = SmsAiClassifier.getInstance(activity).classify(messageBody)
-                        val otpCode = if (result.category == SmsCategory.OTP) result.otpCode else null
-                        activity.runOnUiThread {
-                            val canShowOtp = tag == messageKey &&
-                                activity.config.enableAiOtp &&
-                                !activity.isFinishing &&
-                                !activity.isDestroyed
-                            if (canShowOtp && otpCode != null) {
-                                beVisible()
-                                text = activity.getString(R.string.copy_otp, otpCode)
-                                setTextColor(activity.getProperPrimaryColor())
-                                setOnClickListener {
-                                    activity.copyToClipboard(otpCode)
-                                    activity.toast(activity.getString(R.string.otp_copied, otpCode))
-                                }
+                    activity.lifecycleScope.launch {
+                        val otpCode = withContext(Dispatchers.IO) {
+                            val result = SmsAiClassifier.getInstance(activity).classify(messageBody)
+                            if (result.category == SmsCategory.OTP) result.otpCode else null
+                        }
+                        val canShowOtp = tag == messageKey &&
+                            activity.config.enableAiOtp &&
+                            !activity.isFinishing &&
+                            !activity.isDestroyed
+                        if (canShowOtp && otpCode != null) {
+                            beVisible()
+                            text = activity.getString(R.string.copy_otp, otpCode)
+                            setTextColor(activity.getProperPrimaryColor())
+                            setOnClickListener {
+                                activity.copyToClipboard(otpCode)
+                                activity.toast(activity.getString(R.string.otp_copied, otpCode))
                             }
                         }
                     }
@@ -727,47 +734,49 @@ class ThreadAdapter(
 
         val classifier = SmsAiClassifier.getInstance(activity)
         val feedback = SmsFeedbackManager.getInstance(activity)
-        ensureBackgroundThread {
-            var savedSamples = 0
-            var failedSamples = 0
-            messagesWithText.forEach { msg ->
-                val prediction = SmsFeedbackManager.labelToName(classifier.classify(msg.body).category.id)
-                if (feedback.recordFeedback(msg.senderPhoneNumber, msg.body, label, prediction)) {
-                    savedSamples++
-                } else {
-                    failedSamples++
-                }
-            }
-
-            // Manual classification is training feedback only. Conversation archiving is a
-            // separate user action, so labeling one message must not move the entire thread.
-
-            if (label == 2) {
-                val code = messagesWithText.firstNotNullOfOrNull { classifier.extractOtpCode(it.body) }
-                if (code != null) {
-                    activity.runOnUiThread { activity.copyToClipboard(code) }
-                }
-            }
-
-            activity.runOnUiThread {
-                when {
-                    failedSamples > 0 && savedSamples == 0 -> activity.toast(R.string.ai_feedback_save_failed)
-                    failedSamples > 0 -> activity.toast(
-                        activity.getString(R.string.ai_feedback_save_partial, savedSamples, failedSamples)
-                    )
-                    else -> {
-                        val toastRes = when (label) {
-                            1 -> R.string.ai_feedback_spam_saved
-                            2 -> R.string.marked_as_otp
-                            else -> R.string.marked_as_normal
-                        }
-                        activity.toast(toastRes)
+        activity.lifecycleScope.launch {
+            val (savedSamples, failedSamples, otpCode) = withContext(Dispatchers.IO) {
+                var saved = 0
+                var failed = 0
+                messagesWithText.forEach { msg ->
+                    val prediction = SmsFeedbackManager.labelToName(classifier.classify(msg.body).category.id)
+                    if (feedback.recordFeedback(msg.senderPhoneNumber, msg.body, label, prediction)) {
+                        saved++
+                    } else {
+                        failed++
                     }
                 }
-                refreshConversations()
-                notifyDataSetChanged()
-                finishActMode()
+                // Manual classification is training feedback only. Conversation archiving is a
+                // separate user action, so labeling one message must not move the entire thread.
+                val code = if (label == 2) {
+                    messagesWithText.firstNotNullOfOrNull { classifier.extractOtpCode(it.body) }
+                } else {
+                    null
+                }
+                Triple(saved, failed, code)
             }
+
+            if (otpCode != null) {
+                activity.copyToClipboard(otpCode)
+            }
+
+            when {
+                failedSamples > 0 && savedSamples == 0 -> activity.toast(R.string.ai_feedback_save_failed)
+                failedSamples > 0 -> activity.toast(
+                    activity.getString(R.string.ai_feedback_save_partial, savedSamples, failedSamples)
+                )
+                else -> {
+                    val toastRes = when (label) {
+                        1 -> R.string.ai_feedback_spam_saved
+                        2 -> R.string.marked_as_otp
+                        else -> R.string.marked_as_normal
+                    }
+                    activity.toast(toastRes)
+                }
+            }
+            refreshConversations()
+            notifyDataSetChanged()
+            finishActMode()
         }
     }
 
@@ -778,19 +787,20 @@ class ThreadAdapter(
             .filter { it.isNotBlank() }
         if (selectedBodies.isEmpty()) return
 
-        ensureBackgroundThread {
-            val feedbackManager = SmsFeedbackManager.getInstance(activity)
-            val classifier = SmsAiClassifier.getInstance(activity)
-            val removedCount = feedbackManager.removeFeedbackBatch(selectedBodies)
-            selectedBodies.forEach { classifier.invalidateCache(it) }
-            activity.runOnUiThread {
-                if (removedCount > 0) {
-                    activity.toast(activity.getString(R.string.ai_label_removed, removedCount))
-                }
-                refreshConversations()
-                notifyDataSetChanged()
-                finishActMode()
+        activity.lifecycleScope.launch {
+            val removedCount = withContext(Dispatchers.IO) {
+                val feedbackManager = SmsFeedbackManager.getInstance(activity)
+                val classifier = SmsAiClassifier.getInstance(activity)
+                val count = feedbackManager.removeFeedbackBatch(selectedBodies)
+                selectedBodies.forEach { classifier.invalidateCache(it) }
+                count
             }
+            if (removedCount > 0) {
+                activity.toast(activity.getString(R.string.ai_label_removed, removedCount))
+            }
+            refreshConversations()
+            notifyDataSetChanged()
+            finishActMode()
         }
     }
 }
