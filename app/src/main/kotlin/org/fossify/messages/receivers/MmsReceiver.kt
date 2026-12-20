@@ -2,6 +2,7 @@ package org.fossify.messages.receivers
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.bumptech.glide.Glide
 import com.klinker.android.send_message.MmsReceivedReceiver
 import org.fossify.commons.extensions.baseConfig
@@ -13,8 +14,8 @@ import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.messages.R
 import org.fossify.messages.extensions.getConversations
-import org.fossify.messages.extensions.getMMS
 import org.fossify.messages.extensions.getLatestMMS
+import org.fossify.messages.extensions.getMMS
 import org.fossify.messages.extensions.getNameFromAddress
 import org.fossify.messages.extensions.insertOrUpdateConversation
 import org.fossify.messages.extensions.markThreadMessagesRead
@@ -73,7 +74,12 @@ class MmsReceiver : MmsReceivedReceiver() {
 
         val conversation = context.getConversations(mms.threadId).firstOrNull()
         if (conversation != null) {
-            runCatching { context.insertOrUpdateConversation(conversation) }
+            try {
+                context.insertOrUpdateConversation(conversation)
+            } catch (e: Exception) {
+                Log.e("MmsReceiver", "Failed to sync conversation ${mms.threadId} after MMS receive", e)
+                throw e
+            }
         }
 
         if (isAiSpam) {
@@ -94,6 +100,7 @@ class MmsReceiver : MmsReceivedReceiver() {
                     .into(size, size)
                     .get()
             } catch (e: Exception) {
+                Log.w("MmsReceiver", "Failed to load MMS attachment thumbnail: $attachmentUri", e)
                 null
             }
         } else {

@@ -3,6 +3,7 @@ package org.fossify.messages.dialogs
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.util.Log
 import androidx.appcompat.app.AlertDialog
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToStream
@@ -113,8 +114,8 @@ class ExportMessagesDialog(
                     // delete the file to avoid leaving behind an empty/corrupt file
                     try {
                         DocumentsContract.deleteDocument(activity.contentResolver, uri)
-                    } catch (_: Exception) {
-                        // ignored because we don't want to show two error messages
+                    } catch (e: Exception) {
+                        Log.w("ExportMessagesDialog", "Failed to delete incomplete export file: $uri", e)
                     }
                 }
 
