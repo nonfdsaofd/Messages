@@ -12,7 +12,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Telephony
 import android.text.TextUtils
+import android.util.Log
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.dialogs.PermissionRequiredDialog
@@ -49,7 +51,9 @@ import org.fossify.commons.helpers.PERMISSION_READ_CONTACTS
 import org.fossify.commons.helpers.PERMISSION_READ_SMS
 import org.fossify.commons.helpers.PERMISSION_SEND_SMS
 import org.fossify.commons.helpers.SHORT_ANIMATION_DURATION
-import org.fossify.commons.helpers.ensureBackgroundThread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.helpers.isQPlus
 import org.fossify.commons.models.FAQItem
 import org.fossify.commons.models.Release
@@ -286,7 +290,8 @@ class MainActivity : SimpleActivity() {
                             bus = EventBus.getDefault()
                             try {
                                 bus!!.register(this)
-                            } catch (_: Exception) {
+                            } catch (e: Exception) {
+                                Log.w("MainActivity", "Failed to register EventBus", e)
                             }
                         }
                     } else {
@@ -313,35 +318,40 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun getCachedConversations() {
-        ensureBackgroundThread {
-            val conversations = try {
-                conversationsDB.getNonArchived().toMutableList() as ArrayList<Conversation>
-            } catch (_: Exception) {
-                ArrayList()
+        lifecycleScope.launch {
+            val (conversations, archived) = withContext(Dispatchers.IO) {
+                val nonArchived = try {
+                    conversationsDB.getNonArchived().toMutableList() as ArrayList<Conversation>
+                } catch (e: Exception) {
+                    Log.e("MainActivity", "Failed to load cached non-archived conversations", e)
+                    ArrayList()
+                }
+                val archivedList = try {
+                    conversationsDB.getAllArchived()
+                } catch (e: Exception) {
+                    Log.e("MainActivity", "Failed to load cached archived conversations", e)
+                    listOf()
+                }
+                nonArchived to archivedList
             }
 
-            val archived = try {
-                conversationsDB.getAllArchived()
-            } catch (_: Exception) {
-                listOf()
-            }
-
-            runOnUiThread {
-                setupConversations(conversations, cached = true)
-                getNewConversations(
-                    (conversations + archived).toMutableList() as ArrayList<Conversation>
-                )
-            }
-            conversations.forEach {
-                clearExpiredScheduledMessages(it.threadId)
+            setupConversations(conversations, cached = true)
+            getNewConversations(
+                (conversations + archived).toMutableList() as ArrayList<Conversation>
+            )
+            withContext(Dispatchers.IO) {
+                conversations.forEach {
+                    clearExpiredScheduledMessages(it.threadId)
+                }
             }
         }
     }
 
     private fun getNewConversations(cachedConversations: ArrayList<Conversation>) {
         val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
-        ensureBackgroundThread {
-            val privateContacts = MyContactsContentProvider.getSimpleContacts(this, privateCursor)
+        lifecycleScope.launch {
+            val allConversations = withContext(Dispatchers.IO) {
+            val privateContacts = MyContactsContentProvider.getSimpleContacts(this@MainActivity, privateCursor)
             val conversations = getConversations(privateContacts = privateContacts)
 
             conversations.forEach { clonedConversation ->
@@ -390,16 +400,20 @@ class MainActivity : SimpleActivity() {
                 }
             }
 
-            val allConversations = conversationsDB.getNonArchived() as ArrayList<Conversation>
-            runOnUiThread {
-                setupConversations(allConversations)
+            val loaded = conversationsDB.getNonArchived() as ArrayList<Conversation>
+            loaded to conversations
             }
 
+            val (refreshedConversations, rawConversations) = allConversations
+            setupConversations(refreshedConversations)
+
             if (config.appRunCount == 1) {
-                conversations.map { it.threadId }.forEach { threadId ->
-                    val messages = getMessages(threadId, includeScheduledMessages = false)
-                    messages.chunked(30).forEach { currentMessages ->
-                        messagesDB.insertMessages(*currentMessages.toTypedArray())
+                withContext(Dispatchers.IO) {
+                    rawConversations.map { it.threadId }.forEach { threadId ->
+                        val messages = getMessages(threadId, includeScheduledMessages = false)
+                        messages.chunked(30).forEach { currentMessages ->
+                            messagesDB.insertMessages(*currentMessages.toTypedArray())
+                        }
                     }
                 }
             }
@@ -453,7 +467,8 @@ class MainActivity : SimpleActivity() {
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Failed to update conversations adapter", e)
         }
     }
 
@@ -516,7 +531,8 @@ class MainActivity : SimpleActivity() {
             try {
                 manager.dynamicShortcuts = listOf(newConversation)
                 config.lastHandledShortcutColor = appIconColor
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w("MainActivity", "Failed to update dynamic shortcuts", e)
             }
         }
     }
@@ -561,27 +577,28 @@ class MainActivity : SimpleActivity() {
             val runnable = Runnable {
                 if (text != lastSearchedText) return@Runnable
                 isSearchLoading = true
-                ensureBackgroundThread {
-                    val searchQuery = "%${text.escapeSqlLikeWildcards()}%"
-                    val convMap = (conversationsDB.getNonArchived() + conversationsDB.getAllArchived()).associateBy { it.threadId }
-                    val conversations = conversationsDB.getConversationsWithText(searchQuery)
-                    val localSpecialMessages = messagesDB.getMessagesWithText(searchQuery)
-                        .filter { it.isMMS || it.isScheduled }
-                    val (smsRows, hasMore) = searchSystemSmsPage(text, limit = 50)
+                lifecycleScope.launch {
+                    val outcome = withContext(Dispatchers.IO) {
+                        val searchQuery = "%${text.escapeSqlLikeWildcards()}%"
+                        val convMap = (conversationsDB.getNonArchived() + conversationsDB.getAllArchived()).associateBy { it.threadId }
+                        val conversations = conversationsDB.getConversationsWithText(searchQuery)
+                        val localSpecialMessages = messagesDB.getMessagesWithText(searchQuery)
+                            .filter { it.isMMS || it.isScheduled }
+                        val (smsRows, hasMore) = searchSystemSmsPage(text, limit = 50)
+                        if (text != lastSearchedText) return@withContext null
+                        val results = buildInitialSearchResults(conversations, localSpecialMessages, smsRows, convMap)
+                        Triple(convMap, hasMore, results to smsRows.lastOrNull())
+                    } ?: return@launch
 
-                    if (text != lastSearchedText) return@ensureBackgroundThread
-
-                    val results = buildInitialSearchResults(conversations, localSpecialMessages, smsRows, convMap)
-                    val lastRow = smsRows.lastOrNull()
-                    runOnUiThread {
-                        if (text != lastSearchedText) return@runOnUiThread
-                        isSearchLoading = false
-                        searchConversationMap = convMap
-                        searchHasMore = hasMore
-                        searchCursorDateMs = lastRow?.dateMs
-                        searchCursorId = lastRow?.id
-                        renderSearchResults(results, text)
-                    }
+                    if (text != lastSearchedText) return@launch
+                    val (convMap, hasMore, resultsAndLast) = outcome
+                    val (results, lastRow) = resultsAndLast
+                    isSearchLoading = false
+                    searchConversationMap = convMap
+                    searchHasMore = hasMore
+                    searchCursorDateMs = lastRow?.dateMs
+                    searchCursorId = lastRow?.id
+                    renderSearchResults(results, text)
                 }
             }
             searchRunnable = runnable
@@ -598,25 +615,25 @@ class MainActivity : SimpleActivity() {
         val cursorDateMs = searchCursorDateMs
         val cursorId = searchCursorId
         val convMap = searchConversationMap
-        ensureBackgroundThread {
-            val (smsRows, hasMore) = searchSystemSmsPage(
-                query = query,
-                beforeDateMs = cursorDateMs,
-                beforeId = cursorId,
-                limit = 50,
-            )
-            val moreResults = mapSystemSmsToSearchResults(smsRows, convMap)
-            val lastRow = smsRows.lastOrNull()
-            runOnUiThread {
-                isSearchLoading = false
-                if (query != lastSearchedText) return@runOnUiThread
-                searchHasMore = hasMore
-                if (lastRow != null) {
-                    searchCursorDateMs = lastRow.dateMs
-                    searchCursorId = lastRow.id
-                }
-                (binding.searchResultsList.adapter as? SearchResultsAdapter)?.appendItems(moreResults)
+        lifecycleScope.launch {
+            val (hasMore, lastRow, moreResults) = withContext(Dispatchers.IO) {
+                val (smsRows, more) = searchSystemSmsPage(
+                    query = query,
+                    beforeDateMs = cursorDateMs,
+                    beforeId = cursorId,
+                    limit = 50,
+                )
+                val mapped = mapSystemSmsToSearchResults(smsRows, convMap)
+                Triple(more, smsRows.lastOrNull(), mapped)
             }
+            isSearchLoading = false
+            if (query != lastSearchedText) return@launch
+            searchHasMore = hasMore
+            if (lastRow != null) {
+                searchCursorDateMs = lastRow.dateMs
+                searchCursorId = lastRow.id
+            }
+            (binding.searchResultsList.adapter as? SearchResultsAdapter)?.appendItems(moreResults)
         }
     }
 
