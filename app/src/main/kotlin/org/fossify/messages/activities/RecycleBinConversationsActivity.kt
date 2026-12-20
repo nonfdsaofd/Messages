@@ -3,10 +3,10 @@ package org.fossify.messages.activities
 import android.content.Intent
 import android.view.View
 import android.widget.TextView
-import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.MaterialToolbar
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.commons.views.MyAppBarLayout
 import org.fossify.commons.views.MyRecyclerView
 import org.fossify.messages.R
 import org.fossify.messages.adapters.BaseSecondaryConversationsAdapter
@@ -24,7 +24,7 @@ class RecycleBinConversationsActivity : BaseSecondaryConversationsActivity() {
     override val conversationsListView: MyRecyclerView get() = binding.conversationsList
     override val conversationsFastscrollerView: View get() = binding.conversationsFastscroller
     override val placeholderView: TextView get() = binding.noConversationsPlaceholder
-    override val topAppBarView: AppBarLayout get() = binding.recycleBinAppbar
+    override val topAppBarView: MyAppBarLayout get() = binding.recycleBinAppbar
     override val toolbarView: MaterialToolbar get() = binding.recycleBinToolbar
     override val menuResId: Int = R.menu.recycle_bin_menu
     override val emptyMenuItemId: Int = R.id.empty_recycle_bin

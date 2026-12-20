@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.widget.TextView
-import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.MaterialToolbar
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.areSystemAnimationsEnabled
@@ -15,6 +14,7 @@ import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.commons.views.MyAppBarLayout
 import org.fossify.commons.views.MyRecyclerView
 import org.fossify.messages.adapters.BaseSecondaryConversationsAdapter
 import org.fossify.messages.extensions.config
@@ -33,7 +33,7 @@ abstract class BaseSecondaryConversationsActivity : SimpleActivity() {
     protected abstract val conversationsListView: MyRecyclerView
     protected abstract val conversationsFastscrollerView: View
     protected abstract val placeholderView: TextView
-    protected abstract val topAppBarView: AppBarLayout
+    protected abstract val topAppBarView: MyAppBarLayout
     protected abstract val toolbarView: MaterialToolbar
     protected abstract val menuResId: Int
     protected abstract val emptyMenuItemId: Int
