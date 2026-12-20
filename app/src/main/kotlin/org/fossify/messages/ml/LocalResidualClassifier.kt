@@ -260,6 +260,7 @@ class LocalResidualClassifier private constructor(private val context: Context) 
                     }
                 } catch (e: IOException) {
                     Log.e("LocalResidualClassifier", "Failed to load residual weights", e)
+                    throw e
                 }
             }
             weightsMap = loadedMap.toMap()
