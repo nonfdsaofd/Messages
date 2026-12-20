@@ -25,7 +25,10 @@ import org.fossify.commons.helpers.FONT_SIZE_SMALL
 import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.PROTECTION_FINGERPRINT
 import org.fossify.commons.helpers.SHOW_ALL_TABS
-import org.fossify.commons.helpers.ensureBackgroundThread
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.helpers.isQPlus
 import org.fossify.commons.helpers.isTiramisuPlus
 import org.fossify.commons.models.RadioItem
@@ -85,16 +88,16 @@ class SettingsActivity : SimpleActivity() {
     private val exportAiDatasetLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument(messagesFileType)) { uri ->
             if (uri != null) {
-                ensureBackgroundThread {
-                    val count = SmsFeedbackManager.getInstance(this).exportToUri(uri)
-                    runOnUiThread {
-                        if (count >= 0) {
-                            config.lastAiFeedbackExportTimestamp = System.currentTimeMillis()
-                            setupAiFiltering()
-                            toast(getString(R.string.ai_dataset_exported, count))
-                        } else {
-                            toast(R.string.ai_dataset_export_failed)
-                        }
+                lifecycleScope.launch {
+                    val count = withContext(Dispatchers.IO) {
+                        SmsFeedbackManager.getInstance(this@SettingsActivity).exportToUri(uri)
+                    }
+                    if (count >= 0) {
+                        config.lastAiFeedbackExportTimestamp = System.currentTimeMillis()
+                        setupAiFiltering()
+                        toast(getString(R.string.ai_dataset_exported, count))
+                    } else {
+                        toast(R.string.ai_dataset_export_failed)
                     }
                 }
             }
@@ -395,16 +398,14 @@ class SettingsActivity : SimpleActivity() {
     }
 
     private fun setupEmptyRecycleBin() = binding.apply {
-        ensureBackgroundThread {
-            recycleBinMessages = messagesDB.getArchivedCount()
-            runOnUiThread {
-                settingsEmptyRecycleBinSize.text =
-                    resources.getQuantityString(
-                        R.plurals.delete_messages,
-                        recycleBinMessages,
-                        recycleBinMessages
-                    )
-            }
+        lifecycleScope.launch {
+            recycleBinMessages = withContext(Dispatchers.IO) { messagesDB.getArchivedCount() }
+            settingsEmptyRecycleBinSize.text =
+                resources.getQuantityString(
+                    R.plurals.delete_messages,
+                    recycleBinMessages,
+                    recycleBinMessages
+                )
         }
 
         settingsEmptyRecycleBinHolder.setOnClickListener {
@@ -418,8 +419,8 @@ class SettingsActivity : SimpleActivity() {
                     positive = org.fossify.commons.R.string.yes,
                     negative = org.fossify.commons.R.string.no
                 ) {
-                    ensureBackgroundThread {
-                        emptyMessagesRecycleBin()
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) { emptyMessagesRecycleBin() }
                     }
                     recycleBinMessages = 0
                     settingsEmptyRecycleBinSize.text =
@@ -563,27 +564,27 @@ class SettingsActivity : SimpleActivity() {
                             toast(R.string.test_ai_input_hint)
                             return@setOnClickListener
                         }
-                        org.fossify.commons.helpers.ensureBackgroundThread {
-                            val res = SmsAiClassifier.getInstance(this@SettingsActivity).classify(body)
-                            val catLabel = when (res.category) {
-                                SmsCategory.NORMAL -> "Normal (普通短信)"
-                                SmsCategory.SPAM -> if (res.spamProb >= 0.72f) "Spam (垃圾短信 - 触发自动归档)" else "Spam (垃圾短信 - 未达 0.72 自动归档阈值)"
-                                SmsCategory.OTP -> "OTP (验证码短信)"
+                        lifecycleScope.launch {
+                            val textOut = withContext(Dispatchers.IO) {
+                                val res = SmsAiClassifier.getInstance(this@SettingsActivity).classify(body)
+                                val catLabel = when (res.category) {
+                                    SmsCategory.NORMAL -> "Normal (普通短信)"
+                                    SmsCategory.SPAM -> if (res.spamProb >= 0.72f) "Spam (垃圾短信 - 触发自动归档)" else "Spam (垃圾短信 - 未达 0.72 自动归档阈值)"
+                                    SmsCategory.OTP -> "OTP (验证码短信)"
+                                }
+                                val otpLine = res.otpCode?.let { "\n提取验证码: $it" } ?: ""
+                                val errLine = res.error?.let { "\n[模型异常: $it]" } ?: ""
+                                String.format(
+                                    "分类结果: %s\nNormal: %.2f%% | Spam: %.2f%% | OTP: %.2f%%%s%s",
+                                    catLabel,
+                                    res.normalProb * 100f,
+                                    res.spamProb * 100f,
+                                    res.otpProb * 100f,
+                                    otpLine,
+                                    errLine
+                                )
                             }
-                            val otpLine = res.otpCode?.let { "\n提取验证码: $it" } ?: ""
-                            val errLine = res.error?.let { "\n[模型异常: $it]" } ?: ""
-                            val textOut = String.format(
-                                "分类结果: %s\nNormal: %.2f%% | Spam: %.2f%% | OTP: %.2f%%%s%s",
-                                catLabel,
-                                res.normalProb * 100f,
-                                res.spamProb * 100f,
-                                res.otpProb * 100f,
-                                otpLine,
-                                errLine
-                            )
-                            runOnUiThread {
-                                resultView.text = textOut
-                            }
+                            resultView.text = textOut
                         }
                     }
                 }
