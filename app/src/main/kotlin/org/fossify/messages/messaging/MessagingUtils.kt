@@ -168,7 +168,9 @@ class MessagingUtils(val context: Context) {
         if (attachment != null) {
             try {
                 val uri = attachment.getUri()
-                context.contentResolver.openInputStream(uri)?.use {
+                val inputStream = context.contentResolver.openInputStream(uri)
+                    ?: throw java.io.FileNotFoundException("Unable to open MMS attachment stream: $uri")
+                inputStream.use {
                     val bytes = it.readBytes()
                     val mimeType = if (attachment.mimetype.isPlainTextMimeType()) {
                         "application/txt"
