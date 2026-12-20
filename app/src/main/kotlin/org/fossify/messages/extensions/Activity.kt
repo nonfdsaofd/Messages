@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
+import android.util.Log
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.getMimeType
 import org.fossify.commons.extensions.hideKeyboard
@@ -23,6 +24,8 @@ import org.fossify.messages.activities.ConversationDetailsActivity
 import org.fossify.messages.helpers.THREAD_ID
 import java.util.Locale
 
+private const val ACTIVITY_EXT_TAG = "ActivityExtensions"
+
 fun BaseSimpleActivity.dialNumber(phoneNumber: String, callback: (() -> Unit)? = null) {
     hideKeyboard()
     handlePermission(PERMISSION_CALL_PHONE) {
@@ -33,9 +36,11 @@ fun BaseSimpleActivity.dialNumber(phoneNumber: String, callback: (() -> Unit)? =
             try {
                 startActivity(this)
                 callback?.invoke()
-            } catch (_: ActivityNotFoundException) {
+            } catch (e: ActivityNotFoundException) {
+                Log.w(ACTIVITY_EXT_TAG, "No dialer app available for $action", e)
                 toast(org.fossify.commons.R.string.no_app_found)
             } catch (e: Exception) {
+                Log.e(ACTIVITY_EXT_TAG, "Failed to launch dialer intent", e)
                 showErrorToast(e)
             }
         }
@@ -51,14 +56,16 @@ fun Activity.launchViewIntent(uri: Uri, mimetype: String, filename: String) {
         try {
             hideKeyboard()
             startActivity(this)
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
             val newMimetype = filename.getMimeType()
             if (newMimetype.isNotEmpty() && mimetype != newMimetype) {
                 launchViewIntent(uri, newMimetype, filename)
             } else {
+                Log.w(ACTIVITY_EXT_TAG, "No viewer app found for mimetype=$mimetype filename=$filename", e)
                 toast(org.fossify.commons.R.string.no_app_found)
             }
         } catch (e: Exception) {
+            Log.e(ACTIVITY_EXT_TAG, "Failed to launch view intent for $uri", e)
             showErrorToast(e)
         }
     }
