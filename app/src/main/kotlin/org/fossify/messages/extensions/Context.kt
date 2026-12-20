@@ -17,6 +17,7 @@ import android.provider.Telephony.Mms
 import android.provider.Telephony.MmsSms
 import android.provider.Telephony.Sms
 import android.provider.Telephony.Threads
+import android.util.Log
 import android.provider.Telephony.ThreadsColumns
 import android.telephony.SubscriptionManager
 import android.text.TextUtils
@@ -201,7 +202,7 @@ fun Context.getMessages(
             val scheduledMessages = messagesDB.getScheduledThreadMessages(threadId)
             messages.addAll(scheduledMessages)
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e("ContextExt", "Failed to load scheduled messages for thread $threadId", e)
         }
     }
 
@@ -315,7 +316,8 @@ fun Context.getMMSSender(msgId: Long): String {
                 return it.getStringValue(Mms.Addr.ADDRESS)
             }
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w("ContextExt", "Failed to query MMS address", e)
     }
     return ""
 }
@@ -564,7 +566,7 @@ fun Context.getMmsAttachment(id: Long): MessageAttachment {
             attachmentNames = try {
                 parseAttachmentNames(text)
             } catch (e: XmlPullParserException) {
-                e.printStackTrace()
+                Log.w("ContextExt", "Failed to parse MMS attachment names XML", e)
                 null
             }
         }
@@ -604,7 +606,8 @@ fun Context.getThreadSnippet(threadId: Long): String {
                 snippet = cursor.getStringValue(Sms.BODY)
             }
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w("ContextExt", "Failed to query SMS snippet", e)
     }
     return snippet
 }
@@ -625,7 +628,8 @@ fun Context.getMessageRecipientAddress(messageId: Long): String {
                 return cursor.getStringValue(Sms.ADDRESS)
             }
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w("ContextExt", "Failed to query message recipient address", e)
     }
 
     return ""
@@ -889,7 +893,7 @@ fun Context.deleteConversation(threadId: Long) {
     try {
         contentResolver.delete(uri, selection, selectionArgs)
     } catch (e: Exception) {
-        e.printStackTrace()
+        Log.e("ContextExt", "Failed to delete MMS messages for thread $threadId", e)
     }
 
     conversationsDB.deleteThreadId(threadId)
@@ -919,7 +923,8 @@ fun Context.checkAndDeleteOldRecycleBinMessages(callback: (() -> Unit)? = null) 
                     deleteMessage(message.id, message.isMMS)
                 }
                 callback?.invoke()
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.e("ContextExt", "Failed to delete expired recycle bin messages", e)
             }
         }
     }
@@ -1159,7 +1164,7 @@ fun Context.getAllDrafts(): HashMap<Long, String> {
             drafts[it.threadId] = it.body
         }
     } catch (e: Exception) {
-        e.printStackTrace()
+        Log.e("ContextExt", "Failed to load SMS drafts", e)
     }
 
     return drafts
@@ -1175,7 +1180,7 @@ fun Context.saveSmsDraft(body: String, threadId: Long) {
     try {
         draftsDB.insertOrUpdate(draft)
     } catch (e: Exception) {
-        e.printStackTrace()
+        Log.e("ContextExt", "Failed to save SMS draft", e)
         showErrorToast(e)
     }
 }
@@ -1184,7 +1189,7 @@ fun Context.deleteSmsDraft(threadId: Long) {
     try {
         draftsDB.delete(threadId)
     } catch (e: Exception) {
-        e.printStackTrace()
+        Log.e("ContextExt", "Failed to delete SMS draft for thread $threadId", e)
         showErrorToast(e)
     }
 }
@@ -1206,7 +1211,8 @@ fun Context.updateLastConversationMessage(threadIds: Iterable<Long>) {
             val newConversation = getConversations(threadId)[0]
             insertOrUpdateConversation(newConversation)
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.e("ContextExt", "Failed to update last conversation message", e)
     }
 }
 
@@ -1286,7 +1292,7 @@ fun Context.renameConversation(conversation: Conversation, newTitle: String): Co
             shortcutHelper.createOrUpdateShortcut(updatedConv)
         }
     } catch (e: Exception) {
-        e.printStackTrace()
+        Log.w("ContextExt", "Failed to create or update conversation shortcut", e)
     }
     return updatedConv
 }
@@ -1327,7 +1333,7 @@ fun Context.createTemporaryThread(
     try {
         conversationsDB.insertOrUpdate(conversation)
     } catch (e: Exception) {
-        e.printStackTrace()
+        Log.e("ContextExt", "Failed to insert temporary conversation", e)
     }
 }
 
@@ -1352,7 +1358,7 @@ fun Context.clearExpiredScheduledMessages(threadId: Long, messagesToDelete: List
             }
         }
     } catch (e: Exception) {
-        e.printStackTrace()
+        Log.e("ContextExt", "Failed to clear expired scheduled messages for thread $threadId", e)
         return
     }
 }
@@ -1365,7 +1371,11 @@ fun Context.rescheduleAllScheduledMessages() {
     }
 
     scheduledMessages.forEach { message ->
-        runCatching { scheduleMessage(message) }
+        try {
+            scheduleMessage(message)
+        } catch (e: Exception) {
+            Log.e("ContextExt", "Failed to reschedule message ${message.id}", e)
+        }
     }
 }
 

@@ -21,6 +21,7 @@ import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import android.telephony.SubscriptionInfo
 import android.text.TextUtils
+import android.util.Log
 import android.text.format.DateUtils
 import android.text.format.DateUtils.FORMAT_NO_YEAR
 import android.text.format.DateUtils.FORMAT_SHOW_DATE
@@ -506,7 +507,8 @@ class ThreadActivity : SimpleActivity() {
                     runOnUiThread { callback() }
                     return@ensureBackgroundThread
                 }
-            } catch (ignored: Exception) {
+            } catch (e: Exception) {
+                Log.w("ThreadActivity", "Failed to check whether loaded thread can be reused", e)
             }
 
             setupParticipants()

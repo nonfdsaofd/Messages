@@ -19,7 +19,10 @@ import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.NavigationIcon
-import org.fossify.commons.helpers.ensureBackgroundThread
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.models.SimpleContact
 import org.fossify.messages.adapters.ContactsAdapter
 import org.fossify.messages.databinding.ActivityConversationDetailsBinding
@@ -53,19 +56,22 @@ class ConversationDetailsActivity : SimpleActivity() {
         )
 
         threadId = intent.getLongExtra(THREAD_ID, 0L)
-        ensureBackgroundThread {
-            conversation = conversationsDB.getConversationWithThreadId(threadId)
-            participants = if (conversation != null && conversation!!.isScheduled) {
-                val message = messagesDB.getThreadMessages(conversation!!.threadId).firstOrNull()
-                message?.participants ?: arrayListOf()
-            } else {
-                getThreadParticipants(threadId, null)
+        lifecycleScope.launch {
+            val (loadedConversation, loadedParticipants) = withContext(Dispatchers.IO) {
+                val conv = conversationsDB.getConversationWithThreadId(threadId)
+                val parts = if (conv != null && conv.isScheduled) {
+                    val message = messagesDB.getThreadMessages(conv.threadId).firstOrNull()
+                    message?.participants ?: arrayListOf()
+                } else {
+                    getThreadParticipants(threadId, null)
+                }
+                conv to parts
             }
-            runOnUiThread {
-                setupTextViews()
-                setupParticipants()
-                setupCustomNotifications()
-            }
+            conversation = loadedConversation
+            participants = loadedParticipants
+            setupTextViews()
+            setupParticipants()
+            setupCustomNotifications()
         }
     }
 
@@ -156,8 +162,11 @@ class ConversationDetailsActivity : SimpleActivity() {
                     conversation!!
                 ) { title ->
                     text = title
-                    ensureBackgroundThread {
-                        conversation = renameConversation(conversation!!, newTitle = title)
+                    lifecycleScope.launch {
+                        val current = conversation ?: return@launch
+                        conversation = withContext(Dispatchers.IO) {
+                            renameConversation(current, newTitle = title)
+                        }
                     }
                 }
             }
