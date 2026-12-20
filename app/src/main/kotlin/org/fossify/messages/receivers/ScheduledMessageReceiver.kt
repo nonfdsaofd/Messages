@@ -20,6 +20,7 @@ import org.fossify.messages.helpers.refreshMessages
 import org.fossify.messages.messaging.sendMessageCompatOrThrow
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.minutes
@@ -65,19 +66,37 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
 
         try {
             val mainHandler = Handler(Looper.getMainLooper())
-            dispatchSynchronously(
+            val cleanedUp = AtomicBoolean(false)
+            val cleanupScheduledRecord = {
+                if (cleanedUp.compareAndSet(false, true)) {
+                    // delete temporary conversation and message only after send dispatch completed without error
+                    context.deleteScheduledMessage(messageId)
+                    context.conversationsDB.deleteThreadId(messageId)
+                    refreshMessages()
+                    refreshConversations()
+                }
+            }
+            val completedInTime = dispatchSynchronously(
                 post = { runnable -> mainHandler.post(runnable) },
                 action = {
                     context.sendMessageCompatOrThrow(message.body, addresses, message.subscriptionId, attachments)
                 },
                 messageId = messageId,
+                onLateSuccess = {
+                    ensureBackgroundThread {
+                        try {
+                            cleanupScheduledRecord()
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to delete scheduled message after late completion messageId=$messageId", e)
+                        }
+                    }
+                },
             )
-
-            // delete temporary conversation and message only after send dispatch completed without error
-            context.deleteScheduledMessage(messageId)
-            context.conversationsDB.deleteThreadId(messageId)
-            refreshMessages()
-            refreshConversations()
+            if (completedInTime) {
+                cleanupScheduledRecord()
+            } else {
+                Log.w(TAG, "Scheduled message dispatch still running past grace timeout messageId=$messageId; cleanup deferred until completion")
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to dispatch scheduled message messageId=$messageId", e)
             context.showErrorToast(e)
@@ -91,27 +110,40 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
         private const val STATE_RUNNING = 1
         private const val STATE_TIMED_OUT = 2
 
+        /**
+         * Dispatches [action] via [post] and waits for completion.
+         * Returns true if [action] finished within the wait window without throwing.
+         * Returns false if [action] had already started and is still running past the grace timeout;
+         * in that case [onLateSuccess] is invoked once if [action] later finishes without throwing.
+         */
         internal fun dispatchSynchronously(
             post: (Runnable) -> Boolean,
             action: () -> Unit,
             messageId: Long,
             timeoutMs: Long = 30_000L,
             runningGraceTimeoutMs: Long = 15_000L,
-        ) {
+            onLateSuccess: (() -> Unit)? = null,
+        ): Boolean {
             val latch = CountDownLatch(1)
             val dispatchState = AtomicInteger(STATE_PENDING)
             val dispatchError = AtomicReference<Throwable?>(null)
+            val waiterTimedOutWhileRunning = AtomicBoolean(false)
             val posted = post(Runnable {
                 // Skip execution if the receiver already timed out before this runnable started.
                 if (!dispatchState.compareAndSet(STATE_PENDING, STATE_RUNNING)) {
                     return@Runnable
                 }
+                var succeeded = false
                 try {
                     action()
+                    succeeded = true
                 } catch (t: Throwable) {
                     dispatchError.set(t)
                 } finally {
                     latch.countDown()
+                    if (succeeded && waiterTimedOutWhileRunning.get()) {
+                        onLateSuccess?.invoke()
+                    }
                 }
             })
             if (!posted) {
@@ -123,10 +155,16 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
                     throw IllegalStateException("Timed out before scheduled message dispatch started messageId=$messageId")
                 }
                 if (!latch.await(runningGraceTimeoutMs, TimeUnit.MILLISECONDS)) {
-                    throw IllegalStateException("Timed out while scheduled message dispatch was running messageId=$messageId")
+                    waiterTimedOutWhileRunning.set(true)
+                    // If the runnable finished right as we flipped the flag, avoid dropping onLateSuccess.
+                    if (latch.count == 0L && dispatchError.get() == null) {
+                        return true
+                    }
+                    return false
                 }
             }
             dispatchError.get()?.let { throw it }
+            return true
         }
     }
 }

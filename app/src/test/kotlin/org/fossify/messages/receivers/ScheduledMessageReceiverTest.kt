@@ -85,9 +85,10 @@ class ScheduledMessageReceiverTest {
     fun dispatchSynchronously_waitsForInFlightActionBeforeReturning() {
         val finished = AtomicBoolean(false)
         val started = CountDownLatch(1)
-        ScheduledMessageReceiver.dispatchSynchronously(
+        val completed = ScheduledMessageReceiver.dispatchSynchronously(
             post = { runnable ->
                 Thread(runnable).start()
+                started.await()
                 true
             },
             action = {
@@ -99,6 +100,38 @@ class ScheduledMessageReceiverTest {
             timeoutMs = 15L,
             runningGraceTimeoutMs = 2_000L,
         )
+        assertTrue(completed)
         assertTrue(finished.get())
+    }
+
+    @Test
+    fun dispatchSynchronously_defersCleanupToLateSuccessWhenInFlightExceedsGraceTimeout() {
+        val started = CountDownLatch(1)
+        val allowFinish = CountDownLatch(1)
+        val lateSuccessCalled = CountDownLatch(1)
+        val lateSuccessCount = AtomicInteger(0)
+
+        val completedInTime = ScheduledMessageReceiver.dispatchSynchronously(
+            post = { runnable ->
+                Thread(runnable).start()
+                started.await()
+                true
+            },
+            action = {
+                started.countDown()
+                allowFinish.await()
+            },
+            messageId = 6L,
+            timeoutMs = 15L,
+            runningGraceTimeoutMs = 20L,
+            onLateSuccess = {
+                lateSuccessCount.incrementAndGet()
+                lateSuccessCalled.countDown()
+            },
+        )
+        assertFalse(completedInTime)
+        allowFinish.countDown()
+        assertTrue(lateSuccessCalled.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(1, lateSuccessCount.get())
     }
 }
