@@ -6,14 +6,17 @@ import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.areSystemAnimationsEnabled
 import org.fossify.commons.extensions.beGoneIf
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.helpers.NavigationIcon
-import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.views.MyAppBarLayout
 import org.fossify.commons.views.MyRecyclerView
 import org.fossify.messages.adapters.BaseSecondaryConversationsAdapter
@@ -98,11 +101,11 @@ abstract class BaseSecondaryConversationsActivity : SimpleActivity() {
     }
 
     protected fun loadConversations() {
-        ensureBackgroundThread {
-            val conversations = ArrayList(queryConversations())
-            runOnUiThread {
-                setupConversations(conversations)
+        lifecycleScope.launch {
+            val conversations = withContext(Dispatchers.IO) {
+                ArrayList(queryConversations())
             }
+            setupConversations(conversations)
         }
 
         val eventBus = EventBus.getDefault()

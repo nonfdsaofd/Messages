@@ -3,9 +3,12 @@ package org.fossify.messages.activities
 import android.content.Intent
 import android.view.View
 import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.extensions.viewBinding
-import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.views.MyAppBarLayout
 import org.fossify.commons.views.MyRecyclerView
 import org.fossify.messages.R
@@ -34,8 +37,10 @@ class RecycleBinConversationsActivity : BaseSecondaryConversationsActivity() {
     override fun queryConversations(): List<Conversation> = conversationsDB.getAllWithMessagesInRecycleBin()
 
     override fun clearAllConversations(onComplete: () -> Unit) {
-        ensureBackgroundThread {
-            emptyMessagesRecycleBin()
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                emptyMessagesRecycleBin()
+            }
             onComplete()
         }
     }
