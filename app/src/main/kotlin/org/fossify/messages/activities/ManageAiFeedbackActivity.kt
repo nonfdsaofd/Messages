@@ -3,11 +3,13 @@ package org.fossify.messages.activities
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
 import org.fossify.commons.dialogs.ConfirmationDialog
@@ -20,7 +22,9 @@ import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.NavigationIcon
-import org.fossify.commons.helpers.ensureBackgroundThread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.models.RadioItem
 import org.fossify.messages.R
 import org.fossify.messages.databinding.ActivityManageAiFeedbackBinding
@@ -47,15 +51,13 @@ class ManageAiFeedbackActivity : SimpleActivity() {
     private val exportLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri != null) {
-                ensureBackgroundThread {
-                    val count = feedbackManager.exportToUri(uri)
-                    runOnUiThread {
-                        if (count >= 0) {
-                            config.lastAiFeedbackExportTimestamp = System.currentTimeMillis()
-                            toast(getString(R.string.ai_dataset_exported, count))
-                        } else {
-                            toast(R.string.ai_dataset_export_failed)
-                        }
+                lifecycleScope.launch {
+                    val count = withContext(Dispatchers.IO) { feedbackManager.exportToUri(uri) }
+                    if (count >= 0) {
+                        config.lastAiFeedbackExportTimestamp = System.currentTimeMillis()
+                        toast(getString(R.string.ai_dataset_exported, count))
+                    } else {
+                        toast(R.string.ai_dataset_export_failed)
                     }
                 }
             }
@@ -120,17 +122,20 @@ class ManageAiFeedbackActivity : SimpleActivity() {
                             positive = org.fossify.commons.R.string.yes,
                             negative = org.fossify.commons.R.string.no
                         ) {
-                            ensureBackgroundThread {
-                                val ok = feedbackManager.clearAll()
-                                if (ok) {
-                                    SmsAiClassifier.getInstance(this).clearCache()
-                                }
-                                runOnUiThread {
-                                    if (ok) {
-                                        toast(R.string.ai_feedback_cleared)
-                                        refreshConversations()
-                                        loadEntries()
+                            lifecycleScope.launch {
+                                val ok = withContext(Dispatchers.IO) {
+                                    val cleared = feedbackManager.clearAll()
+                                    if (cleared) {
+                                        SmsAiClassifier.getInstance(this@ManageAiFeedbackActivity).clearCache()
                                     }
+                                    cleared
+                                }
+                                if (ok) {
+                                    toast(R.string.ai_feedback_cleared)
+                                    refreshConversations()
+                                    loadEntries()
+                                } else {
+                                    Log.e("ManageAiFeedbackActivity", "Failed to clear all AI feedback entries")
                                 }
                             }
                         }
@@ -155,26 +160,30 @@ class ManageAiFeedbackActivity : SimpleActivity() {
             .setCancelable(false)
             .show()
 
-        ensureBackgroundThread {
-            val result = runCatching {
-                val classifier = SmsAiClassifier.getInstance(this)
-                val residual = LocalResidualClassifier.getInstance(this)
-                val baseVal = residual.loadBaseValFromAssets()
-                residual.train(
-                    entries = entriesSnapshot,
-                    baseProbsProvider = { text -> classifier.classifyBaseProbs(text) },
-                    baseValSamples = baseVal
-                )
+        lifecycleScope.launch {
+            val (report, error) = try {
+                val trained = withContext(Dispatchers.IO) {
+                    val classifier = SmsAiClassifier.getInstance(this@ManageAiFeedbackActivity)
+                    val residual = LocalResidualClassifier.getInstance(this@ManageAiFeedbackActivity)
+                    val baseVal = residual.loadBaseValFromAssets()
+                    residual.train(
+                        entries = entriesSnapshot,
+                        baseProbsProvider = { text -> classifier.classifyBaseProbs(text) },
+                        baseValSamples = baseVal
+                    )
+                }
+                trained to null
+            } catch (e: Exception) {
+                Log.e("ManageAiFeedbackActivity", "Local residual training failed", e)
+                null to e
             }
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    progress.dismiss()
-                    result.onSuccess { report ->
-                        refreshConversations()
-                        showTrainingReportDialog(report)
-                    }.onFailure { err ->
-                        toast(getString(R.string.local_ai_train_failed, err.message ?: err.javaClass.simpleName))
-                    }
+            if (!isFinishing && !isDestroyed) {
+                progress.dismiss()
+                if (report != null) {
+                    refreshConversations()
+                    showTrainingReportDialog(report)
+                } else if (error != null) {
+                    toast(getString(R.string.local_ai_train_failed, error.message ?: error.javaClass.simpleName))
                 }
             }
         }
@@ -297,13 +306,16 @@ class ManageAiFeedbackActivity : SimpleActivity() {
             positive = org.fossify.commons.R.string.yes,
             negative = org.fossify.commons.R.string.no
         ) {
-            ensureBackgroundThread {
-                val ok = LocalResidualClassifier.getInstance(this).clear()
-                runOnUiThread {
-                    if (ok) {
-                        toast(R.string.local_ai_reset_done)
-                        refreshConversations()
-                    }
+            lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    LocalResidualClassifier.getInstance(this@ManageAiFeedbackActivity).clear()
+                }
+                if (ok) {
+                    toast(R.string.local_ai_reset_done)
+                    refreshConversations()
+                } else {
+                    Log.e("ManageAiFeedbackActivity", "Failed to reset local residual model")
+                    toast(getString(R.string.local_ai_train_failed, "clear failed"))
                 }
             }
         }
@@ -356,12 +368,9 @@ class ManageAiFeedbackActivity : SimpleActivity() {
     }
 
     private fun loadEntries() {
-        ensureBackgroundThread {
-            val loaded = feedbackManager.getAllEntries()
-            runOnUiThread {
-                allEntries = loaded
-                renderFiltered()
-            }
+        lifecycleScope.launch {
+            allEntries = withContext(Dispatchers.IO) { feedbackManager.getAllEntries() }
+            renderFiltered()
         }
     }
 
@@ -390,19 +399,21 @@ class ManageAiFeedbackActivity : SimpleActivity() {
         ) { newId ->
             val newLabel = newId as Int
             if (newLabel != entry.label) {
-                ensureBackgroundThread {
-                    val saved = feedbackManager.recordFeedback(entry.sender, entry.text, newLabel, entry.modelPred)
-                    if (saved) {
-                        SmsAiClassifier.getInstance(this).invalidateCache(entry.text)
-                    }
-                    runOnUiThread {
-                        if (saved) {
-                            toast(R.string.ai_feedback_relabel_done)
-                            refreshConversations()
-                            loadEntries()
-                        } else {
-                            toast(R.string.ai_feedback_save_failed)
+                lifecycleScope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        val ok = feedbackManager.recordFeedback(entry.sender, entry.text, newLabel, entry.modelPred)
+                        if (ok) {
+                            SmsAiClassifier.getInstance(this@ManageAiFeedbackActivity).invalidateCache(entry.text)
                         }
+                        ok
+                    }
+                    if (saved) {
+                        toast(R.string.ai_feedback_relabel_done)
+                        refreshConversations()
+                        loadEntries()
+                    } else {
+                        Log.e("ManageAiFeedbackActivity", "Failed to save relabeled AI feedback entry")
+                        toast(R.string.ai_feedback_save_failed)
                     }
                 }
             }
@@ -410,31 +421,36 @@ class ManageAiFeedbackActivity : SimpleActivity() {
     }
 
     private fun deleteEntry(entry: SmsFeedbackEntry) {
-        ensureBackgroundThread {
-            val removed = feedbackManager.removeFeedback(entry.text)
-            if (removed != null) {
-                SmsAiClassifier.getInstance(this).invalidateCache(entry.text)
+        lifecycleScope.launch {
+            val removed = withContext(Dispatchers.IO) {
+                val entryRemoved = feedbackManager.removeFeedback(entry.text)
+                if (entryRemoved != null) {
+                    SmsAiClassifier.getInstance(this@ManageAiFeedbackActivity).invalidateCache(entry.text)
+                }
+                entryRemoved
             }
-            runOnUiThread {
-                if (removed != null) {
-                    refreshConversations()
-                    loadEntries()
-                    Snackbar.make(binding.root, R.string.ai_feedback_deleted, Snackbar.LENGTH_LONG)
-                        .setAction(R.string.ai_feedback_undo) {
-                            ensureBackgroundThread {
+            if (removed != null) {
+                refreshConversations()
+                loadEntries()
+                Snackbar.make(binding.root, R.string.ai_feedback_deleted, Snackbar.LENGTH_LONG)
+                    .setAction(R.string.ai_feedback_undo) {
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) {
                                 val restored = feedbackManager.restoreEntry(removed)
                                 if (restored) {
                                     SmsAiClassifier.getInstance(this@ManageAiFeedbackActivity)
                                         .invalidateCache(removed.text)
-                                }
-                                runOnUiThread {
-                                    refreshConversations()
-                                    loadEntries()
+                                } else {
+                                    Log.e("ManageAiFeedbackActivity", "Failed to restore AI feedback entry")
                                 }
                             }
+                            refreshConversations()
+                            loadEntries()
                         }
-                        .show()
-                }
+                    }
+                    .show()
+            } else {
+                Log.w("ManageAiFeedbackActivity", "Failed to remove AI feedback entry")
             }
         }
     }

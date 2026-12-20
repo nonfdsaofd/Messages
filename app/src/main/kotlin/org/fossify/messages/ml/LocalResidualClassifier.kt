@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -199,7 +201,7 @@ class LocalResidualClassifier private constructor(private val context: Context) 
     private fun weightsFile(): File = File(context.filesDir, WEIGHTS_FILE)
 
     fun loadBaseValFromAssets(): List<BaseValSample> {
-        return runCatching {
+        return try {
             val result = ArrayList<BaseValSample>()
             context.assets.open(BASE_VAL_ASSET).bufferedReader(Charsets.UTF_8).useLines { lines ->
                 lines.forEach { line ->
@@ -213,9 +215,12 @@ class LocalResidualClassifier private constructor(private val context: Context) 
                 }
             }
             result
-        }.getOrElse {
-            Log.w("LocalResidualClassifier", "base_val.jsonl not available: ${it.message}")
+        } catch (e: IOException) {
+            Log.w("LocalResidualClassifier", "base_val.jsonl not available: ${e.message}")
             emptyList()
+        } catch (e: JSONException) {
+            Log.e("LocalResidualClassifier", "Malformed base_val.jsonl", e)
+            throw e
         }
     }
 
@@ -226,7 +231,7 @@ class LocalResidualClassifier private constructor(private val context: Context) 
             val file = weightsFile()
             val loadedMap = HashMap<Int, FloatArray>()
             if (file.exists() || File("${file.path}.bak").exists()) {
-                runCatching {
+                try {
                     AtomicFile(file).openRead().use { raw ->
                         DataInputStream(BufferedInputStream(raw)).use { dis ->
                             val magic = dis.readInt()
@@ -251,8 +256,8 @@ class LocalResidualClassifier private constructor(private val context: Context) 
                             }
                         }
                     }
-                }.onFailure {
-                    Log.e("LocalResidualClassifier", "Failed to load residual weights", it)
+                } catch (e: IOException) {
+                    Log.e("LocalResidualClassifier", "Failed to load residual weights", e)
                 }
             }
             weightsMap = loadedMap
@@ -651,19 +656,26 @@ class LocalResidualClassifier private constructor(private val context: Context) 
     }
 
     fun clear(): Boolean {
-        return runCatching {
+        return try {
             synchronized(lock) {
                 val file = weightsFile()
-                if (file.exists()) file.delete()
+                val fileDeleted = !file.exists() || file.delete()
+                if (!fileDeleted) {
+                    Log.w("LocalResidualClassifier", "Failed to delete weights file: ${file.path}")
+                }
                 val bak = File("${file.path}.bak")
-                if (bak.exists()) bak.delete()
+                val bakDeleted = !bak.exists() || bak.delete()
+                if (!bakDeleted) {
+                    Log.w("LocalResidualClassifier", "Failed to delete backup weights file: ${bak.path}")
+                }
                 weightsMap.clear()
                 loaded = true
+                fileDeleted && bakDeleted
             }
-            true
-        }.onFailure {
-            Log.e("LocalResidualClassifier", "Failed to clear residual weights", it)
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            Log.e("LocalResidualClassifier", "Failed to clear residual weights", e)
+            false
+        }
     }
 
     internal fun resetForTest() {
