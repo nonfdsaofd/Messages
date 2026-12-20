@@ -11,6 +11,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
+import java.io.IOException
 import kotlin.math.sqrt
 
 @RunWith(RobolectricTestRunner::class)
@@ -134,5 +136,19 @@ class LocalResidualClassifierTest {
         assertEquals(baseVal.size, report.baseValCount)
         assertTrue(report.selectedAlpha < 1.0f)
         assertTrue(report.baseValAfterFp72 - report.baseValBeforeFp72 <= LocalResidualClassifier.MAX_ALLOWED_FP_INCREASE)
+    }
+
+    @Test(expected = IOException::class)
+    fun ensureLoaded_rethrowsIOExceptionWhenWeightsFileIsUnreadable() {
+        classifier.resetForTest()
+        val weightsDir = File(context.filesDir, LocalResidualClassifier.WEIGHTS_FILE)
+        weightsDir.deleteRecursively()
+        assertTrue(weightsDir.mkdirs())
+        try {
+            val fresh = LocalResidualClassifier.getInstance(context)
+            fresh.applyIfTrained("test", floatArrayOf(0.8f, 0.1f, 0.1f))
+        } finally {
+            weightsDir.deleteRecursively()
+        }
     }
 }

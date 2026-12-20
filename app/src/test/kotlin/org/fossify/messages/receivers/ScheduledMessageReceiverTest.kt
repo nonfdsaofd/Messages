@@ -1,0 +1,104 @@
+package org.fossify.messages.receivers
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+class ScheduledMessageReceiverTest {
+
+    @Test
+    fun dispatchSynchronously_executesActionAndReturnsOnSuccess() {
+        val runs = AtomicInteger(0)
+        ScheduledMessageReceiver.dispatchSynchronously(
+            post = { runnable ->
+                runnable.run()
+                true
+            },
+            action = { runs.incrementAndGet() },
+            messageId = 1L,
+        )
+        assertEquals(1, runs.get())
+    }
+
+    @Test
+    fun dispatchSynchronously_throwsWhenPostReturnsFalse() {
+        try {
+            ScheduledMessageReceiver.dispatchSynchronously(
+                post = { false },
+                action = {},
+                messageId = 2L,
+            )
+            fail("Expected IllegalStateException when post returns false")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("messageId=2"))
+        }
+    }
+
+    @Test
+    fun dispatchSynchronously_propagatesActionException() {
+        val expected = RuntimeException("SMS send failed")
+        try {
+            ScheduledMessageReceiver.dispatchSynchronously(
+                post = { runnable ->
+                    runnable.run()
+                    true
+                },
+                action = { throw expected },
+                messageId = 3L,
+            )
+            fail("Expected RuntimeException to propagate")
+        } catch (e: RuntimeException) {
+            assertEquals("SMS send failed", e.message)
+        }
+    }
+
+    @Test
+    fun dispatchSynchronously_skipsLateExecutionAfterTimeout() {
+        var captured: Runnable? = null
+        val executed = AtomicBoolean(false)
+        try {
+            ScheduledMessageReceiver.dispatchSynchronously(
+                post = { runnable ->
+                    captured = runnable
+                    true
+                },
+                action = { executed.set(true) },
+                messageId = 4L,
+                timeoutMs = 20L,
+            )
+            fail("Expected timeout IllegalStateException")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("before scheduled message dispatch started"))
+        }
+
+        // Running the queued runnable after timeout must be a no-op to avoid duplicate sends.
+        captured!!.run()
+        assertFalse(executed.get())
+    }
+
+    @Test
+    fun dispatchSynchronously_waitsForInFlightActionBeforeReturning() {
+        val finished = AtomicBoolean(false)
+        val started = CountDownLatch(1)
+        ScheduledMessageReceiver.dispatchSynchronously(
+            post = { runnable ->
+                Thread(runnable).start()
+                true
+            },
+            action = {
+                started.countDown()
+                Thread.sleep(60L)
+                finished.set(true)
+            },
+            messageId = 5L,
+            timeoutMs = 15L,
+            runningGraceTimeoutMs = 2_000L,
+        )
+        assertTrue(finished.get())
+    }
+}

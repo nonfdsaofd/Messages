@@ -438,6 +438,7 @@ class ThreadActivity : SimpleActivity() {
 
     private fun setupCachedMessages(callback: () -> Unit) {
         lifecycleScope.launch {
+            val initialParticipants = ArrayList(participants)
             val cachedMessages = withContext(Dispatchers.IO) {
                 val loaded = try {
                     if (isRecycleBin) {
@@ -466,10 +467,17 @@ class ThreadActivity : SimpleActivity() {
             if (cachedMessages != null) {
                 messages = cachedMessages
             }
-            withContext(Dispatchers.IO) {
-                setupParticipants()
-                setupAdapter()
+            val (resolvedParticipants, participantsPopulated) = withContext(Dispatchers.IO) {
+                resolveParticipants(initialParticipants, messages)
             }
+            participants = resolvedParticipants
+            if (participantsPopulated) {
+                maybeDisableShortCodeReply()
+            }
+            val items = withContext(Dispatchers.IO) {
+                getThreadItems()
+            }
+            renderThreadItems(items)
 
             if (messages.isEmpty() && !isSpecialNumber()) {
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
@@ -498,7 +506,8 @@ class ThreadActivity : SimpleActivity() {
         lifecycleScope.launch {
             val cachedMessagesSnapshot = messages
             val cachedMessagesCode = cachedMessagesSnapshot.hashCode()
-            val (status, loadedPrivateContacts, loadedMessages) = withContext(Dispatchers.IO) {
+            val initialParticipants = ArrayList(participants)
+            val result = withContext(Dispatchers.IO) {
                 val localPrivateContacts = MyContactsContentProvider.getSimpleContacts(this@ThreadActivity, privateCursor)
 
                 val localMessages = if (!isRecycleBin) {
@@ -512,25 +521,26 @@ class ThreadActivity : SimpleActivity() {
                     cachedMessagesSnapshot
                 }
 
-                val providerParticipantsChanged = reconcileProviderParticipants()
-                val hasParticipantWithoutName = participants.any { contact ->
+                val (reconciledParticipants, providerParticipantsChanged) = buildReconciledParticipants(initialParticipants)
+                val hasParticipantWithoutName = reconciledParticipants.any { contact ->
                     contact.phoneNumbers.map { it.normalizedNumber }.contains(contact.name)
                 }
 
                 try {
-                    if (!providerParticipantsChanged && participants.isNotEmpty() && !hasParticipantWithoutName && localMessages.hashCode() == cachedMessagesCode) {
-                        return@withContext Triple("REUSE", localPrivateContacts, localMessages)
+                    if (!providerParticipantsChanged && reconciledParticipants.isNotEmpty() && !hasParticipantWithoutName && localMessages.hashCode() == cachedMessagesCode) {
+                        return@withContext LoadedThreadResult("REUSE", localPrivateContacts, localMessages, reconciledParticipants, providerParticipantsChanged)
                     }
                 } catch (e: Exception) {
                     Log.w("ThreadActivity", "Failed to check whether loaded thread can be reused", e)
                 }
 
-                setupParticipants()
+                val (localParticipants, participantsPopulated) = resolveParticipants(reconciledParticipants, localMessages)
+                val shouldCheckShortCode = providerParticipantsChanged || participantsPopulated
 
                 // check if no participant came from a privately stored contact in Simple Contacts
                 if (localPrivateContacts.isNotEmpty()) {
                     val senderNumbersToReplace = HashMap<String, String>()
-                    participants.filter { it.doesHavePhoneNumber(it.name) }.forEach { participant ->
+                    localParticipants.filter { it.doesHavePhoneNumber(it.name) }.forEach { participant ->
                         localPrivateContacts.firstOrNull { it.doesHavePhoneNumber(participant.phoneNumbers.first().normalizedNumber) }
                             ?.apply {
                                 senderNumbersToReplace[participant.phoneNumbers.first().normalizedNumber] =
@@ -547,11 +557,11 @@ class ThreadActivity : SimpleActivity() {
                     }
                 }
 
-                if (participants.isEmpty()) {
+                if (localParticipants.isEmpty()) {
                     val name = intent.getStringExtra(THREAD_TITLE) ?: ""
                     val numbers = getPhoneNumbersFromIntent()
                     if (numbers.isEmpty()) {
-                        return@withContext Triple("EMPTY_NUMBERS", localPrivateContacts, localMessages)
+                        return@withContext LoadedThreadResult("EMPTY_NUMBERS", localPrivateContacts, localMessages, localParticipants, shouldCheckShortCode)
                     }
 
                     numbers.forEach { number ->
@@ -565,7 +575,7 @@ class ThreadActivity : SimpleActivity() {
                             birthdays = ArrayList(),
                             anniversaries = ArrayList()
                         )
-                        participants.add(contact)
+                        localParticipants.add(contact)
                     }
                 }
 
@@ -575,17 +585,23 @@ class ThreadActivity : SimpleActivity() {
                     }
                 }
 
-                Triple("LOADED", localPrivateContacts, localMessages)
+                LoadedThreadResult("LOADED", localPrivateContacts, localMessages, localParticipants, shouldCheckShortCode)
             }
 
-            privateContacts = loadedPrivateContacts
+            privateContacts = result.privateContacts
             if (!isRecycleBin) {
-                messages = loadedMessages
+                messages = result.messages
             }
+            participants = result.participants
+            if (result.shouldCheckShortCode) {
+                maybeDisableShortCodeReply()
+            }
+            val status = result.status
             if (status != "EMPTY_NUMBERS") {
-                withContext(Dispatchers.IO) {
-                    setupAdapter()
+                val items = withContext(Dispatchers.IO) {
+                    getThreadItems()
                 }
+                renderThreadItems(items)
             }
 
             when (status) {
@@ -639,7 +655,10 @@ class ThreadActivity : SimpleActivity() {
 
     private fun setupAdapter() {
         val latestThreadItems = getThreadItems()
+        renderThreadItems(latestThreadItems)
+    }
 
+    private fun renderThreadItems(latestThreadItems: List<ThreadItem>) {
         runOnUiThread {
             threadItems = latestThreadItems
             refreshMenuItems()
@@ -1041,10 +1060,25 @@ class ThreadActivity : SimpleActivity() {
         return getThreadParticipants(threadId, null).takeIf { it.isNotEmpty() }
     }
 
+    private data class LoadedThreadResult(
+        val status: String,
+        val privateContacts: ArrayList<SimpleContact>,
+        val messages: List<Message>,
+        val participants: ArrayList<SimpleContact>,
+        val shouldCheckShortCode: Boolean,
+    )
+
+    private fun buildReconciledParticipants(
+        currentParticipants: ArrayList<SimpleContact>,
+    ): Pair<ArrayList<SimpleContact>, Boolean> {
+        val providerParticipants = getProviderThreadParticipants() ?: return currentParticipants to false
+        val participantsChanged = currentParticipants.getAddresses() != providerParticipants.getAddresses()
+        return providerParticipants to participantsChanged
+    }
+
     private fun reconcileProviderParticipants(): Boolean {
-        val providerParticipants = getProviderThreadParticipants() ?: return false
-        val participantsChanged = participants.getAddresses() != providerParticipants.getAddresses()
-        participants = providerParticipants
+        val (updated, participantsChanged) = buildReconciledParticipants(participants)
+        participants = updated
 
         if (participantsChanged) {
             runOnUiThread {
@@ -1055,19 +1089,21 @@ class ThreadActivity : SimpleActivity() {
         return participantsChanged
     }
 
-    private fun setupParticipants() {
-        if (participants.isEmpty()) {
-            participants = if (messages.isEmpty()) {
-                val intentNumbers = getPhoneNumbersFromIntent()
-                val participants = getThreadParticipants(threadId, null)
-                fixParticipantNumbers(participants, intentNumbers)
-            } else {
-                getProviderThreadParticipants() ?: messages.first().participants
-            }
-            runOnUiThread {
-                maybeDisableShortCodeReply()
-            }
+    private fun resolveParticipants(
+        currentParticipants: ArrayList<SimpleContact>,
+        currentMessages: List<Message>,
+    ): Pair<ArrayList<SimpleContact>, Boolean> {
+        if (currentParticipants.isNotEmpty()) {
+            return currentParticipants to false
         }
+        val resolved = if (currentMessages.isEmpty()) {
+            val intentNumbers = getPhoneNumbersFromIntent()
+            val threadParticipants = getThreadParticipants(threadId, null)
+            fixParticipantNumbers(threadParticipants, intentNumbers)
+        } else {
+            getProviderThreadParticipants() ?: ArrayList(currentMessages.first().participants)
+        }
+        return resolved to true
     }
 
     private fun isSpecialNumber(): Boolean {
