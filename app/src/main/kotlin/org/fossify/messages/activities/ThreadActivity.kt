@@ -44,6 +44,10 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.documentfile.provider.DocumentFile
@@ -288,24 +292,23 @@ class ThreadActivity : SimpleActivity() {
 
         notificationManager.cancel(threadId.hashCode())
 
-        ensureBackgroundThread {
-            val newConv = conversationsDB.getConversationWithThreadId(threadId)
+        lifecycleScope.launch {
+            val (newConv, smsDraft) = withContext(Dispatchers.IO) {
+                val conv = conversationsDB.getConversationWithThreadId(threadId)
+                val draft = getSmsDraft(threadId)
+                conv to draft
+            }
             if (newConv != null) {
                 conversation = newConv
-                runOnUiThread {
-                    setupThreadTitle()
-                }
+                setupThreadTitle()
             }
-
-            val smsDraft = getSmsDraft(threadId)
             if (smsDraft.isNotEmpty()) {
-                runOnUiThread {
-                    binding.messageHolder.threadTypeMessage.setText(smsDraft)
-                    binding.messageHolder.threadTypeMessage.setSelection(smsDraft.length)
-                }
+                binding.messageHolder.threadTypeMessage.setText(smsDraft)
+                binding.messageHolder.threadTypeMessage.setSelection(smsDraft.length)
             }
-
-            markThreadMessagesRead(threadId)
+            withContext(Dispatchers.IO) {
+                markThreadMessagesRead(threadId)
+            }
         }
 
         val bottomBarColor = getBottomBarColor()
@@ -343,11 +346,14 @@ class ThreadActivity : SimpleActivity() {
 
     private fun saveDraftMessage() {
         val draftMessage = binding.messageHolder.threadTypeMessage.value
-        ensureBackgroundThread {
-            if (draftMessage.isNotEmpty() && getAttachmentSelections().isEmpty()) {
-                saveSmsDraft(draftMessage, threadId)
-            } else {
-                deleteSmsDraft(threadId)
+        val hasAttachments = getAttachmentSelections().isNotEmpty()
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                if (draftMessage.isNotEmpty() && !hasAttachments) {
+                    saveSmsDraft(draftMessage, threadId)
+                } else {
+                    deleteSmsDraft(threadId)
+                }
             }
         }
     }
@@ -432,42 +438,43 @@ class ThreadActivity : SimpleActivity() {
     }
 
     private fun setupCachedMessages(callback: () -> Unit) {
-        ensureBackgroundThread {
-            messages = try {
-                if (isRecycleBin) {
-                    messagesDB.getThreadMessagesFromRecycleBin(threadId)
-                } else {
-                    if (config.useRecycleBin) {
-                        messagesDB.getNonRecycledThreadMessages(threadId)
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                messages = try {
+                    if (isRecycleBin) {
+                        messagesDB.getThreadMessagesFromRecycleBin(threadId)
                     } else {
-                        messagesDB.getThreadMessages(threadId)
+                        if (config.useRecycleBin) {
+                            messagesDB.getNonRecycledThreadMessages(threadId)
+                        } else {
+                            messagesDB.getThreadMessages(threadId)
+                        }
                     }
+                } catch (e: Exception) {
+                    Log.e("ThreadActivity", "Failed to load cached messages for thread $threadId", e)
+                    emptyList()
                 }
-            } catch (e: Exception) {
-                emptyList()
-            }
-            clearExpiredScheduledMessages(threadId, messages)
-            messages = messages
-                .filterNot { it.isScheduled && it.millis() < System.currentTimeMillis() }
-                .toSortedMessages()
-            if (messages.size > MESSAGES_LIMIT) {
-                messages = messages.takeLast(MESSAGES_LIMIT)
-            }
-
-            setupParticipants()
-            setupAdapter()
-
-            runOnUiThread {
-                if (messages.isEmpty() && !isSpecialNumber()) {
-                    window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-                    binding.messageHolder.threadTypeMessage.requestFocus()
+                clearExpiredScheduledMessages(threadId, messages)
+                messages = messages
+                    .filterNot { it.isScheduled && it.millis() < System.currentTimeMillis() }
+                    .toSortedMessages()
+                if (messages.size > MESSAGES_LIMIT) {
+                    messages = messages.takeLast(MESSAGES_LIMIT)
                 }
 
-                setupThreadTitle()
-                setupSIMSelector()
-                updateMessageType()
-                callback()
+                setupParticipants()
+                setupAdapter()
             }
+
+            if (messages.isEmpty() && !isSpecialNumber()) {
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                binding.messageHolder.threadTypeMessage.requestFocus()
+            }
+
+            setupThreadTitle()
+            setupSIMSelector()
+            updateMessageType()
+            callback()
         }
     }
 
@@ -760,34 +767,33 @@ class ThreadActivity : SimpleActivity() {
             return
         }
 
-        ensureBackgroundThread {
-            if (loadingOlderMessages) return@ensureBackgroundThread
-            loadingOlderMessages = true
-            isJumpingToMessage = true
+        if (loadingOlderMessages) return
+        loadingOlderMessages = true
+        isJumpingToMessage = true
+        lifecycleScope.launch {
+            val latestThreadItems = withContext(Dispatchers.IO) {
+                var cutoff = messages.toSortedMessages().firstOrNull()?.date ?: Int.MAX_VALUE
+                var found = false
+                var loops = 0
 
-            var cutoff = messages.toSortedMessages().firstOrNull()?.date ?: Int.MAX_VALUE
-            var found = false
-            var loops = 0
+                // not the best solution, but this will do for now.
+                while (!found && !allMessagesFetched) {
+                    if (fetchOlderMessages(cutoff).isEmpty() || loops >= 1000) break
+                    val messageSnapshot = messages.toSortedMessages()
+                    cutoff = messageSnapshot.first().date
+                    found = messageSnapshot.any { it.id == messageId }
+                    loops++
+                }
 
-            // not the best solution, but this will do for now.
-            while (!found && !allMessagesFetched) {
-                if (fetchOlderMessages(cutoff).isEmpty() || loops >= 1000) break
-                val messageSnapshot = messages.toSortedMessages()
-                cutoff = messageSnapshot.first().date
-                found = messageSnapshot.any { it.id == messageId }
-                loops++
+                getThreadItems()
             }
-
-            val latestThreadItems = getThreadItems()
-            runOnUiThread {
-                threadItems = latestThreadItems
-                loadingOlderMessages = false
-                val index = latestThreadItems.indexOfFirst { (it as? Message)?.id == messageId }
-                getOrCreateThreadAdapter().updateMessages(
-                    newMessages = latestThreadItems, scrollPosition = index, smoothScroll = true
-                )
-                isJumpingToMessage = false
-            }
+            threadItems = latestThreadItems
+            loadingOlderMessages = false
+            val index = latestThreadItems.indexOfFirst { (it as? Message)?.id == messageId }
+            getOrCreateThreadAdapter().updateMessages(
+                newMessages = latestThreadItems, scrollPosition = index, smoothScroll = true
+            )
+            isJumpingToMessage = false
         }
     }
 
@@ -804,14 +810,14 @@ class ThreadActivity : SimpleActivity() {
         if (messageSnapshot.isEmpty() || allMessagesFetched || loadingOlderMessages) return
         loadingOlderMessages = true
         val cutoff = messageSnapshot.first().date
-        ensureBackgroundThread {
-            fetchOlderMessages(cutoff)
-            val latestThreadItems = getThreadItems()
-            runOnUiThread {
-                threadItems = latestThreadItems
-                loadingOlderMessages = false
-                getOrCreateThreadAdapter().updateMessages(latestThreadItems)
+        lifecycleScope.launch {
+            val latestThreadItems = withContext(Dispatchers.IO) {
+                fetchOlderMessages(cutoff)
+                getThreadItems()
             }
+            threadItems = latestThreadItems
+            loadingOlderMessages = false
+            getOrCreateThreadAdapter().updateMessages(latestThreadItems)
         }
     }
 
@@ -851,8 +857,10 @@ class ThreadActivity : SimpleActivity() {
     }
 
     private fun setupConversation() {
-        ensureBackgroundThread {
-            conversation = conversationsDB.getConversationWithThreadId(threadId)
+        lifecycleScope.launch {
+            conversation = withContext(Dispatchers.IO) {
+                conversationsDB.getConversationWithThreadId(threadId)
+            }
         }
     }
 
@@ -1165,12 +1173,8 @@ class ThreadActivity : SimpleActivity() {
         )
 
         ConfirmationDialog(this, question) {
-            ensureBackgroundThread {
-                numbers.forEach {
-                    addBlockedNumber(it)
-                }
-                refreshConversations()
-                finish()
+            runConversationActionAndFinish {
+                numbers.forEach { addBlockedNumber(it) }
             }
         }
     }
@@ -1178,15 +1182,11 @@ class ThreadActivity : SimpleActivity() {
     private fun askConfirmDelete() {
         val confirmationMessage = R.string.delete_whole_conversation_confirmation
         ConfirmationDialog(this, getString(confirmationMessage)) {
-            ensureBackgroundThread {
+            runConversationActionAndFinish {
                 if (isRecycleBin) {
                     emptyMessagesRecycleBinForConversation(threadId)
                 } else {
                     deleteConversation(threadId)
-                }
-                runOnUiThread {
-                    refreshConversations()
-                    finish()
                 }
             }
         }
@@ -1194,33 +1194,29 @@ class ThreadActivity : SimpleActivity() {
 
     private fun askConfirmRestoreAll() {
         ConfirmationDialog(this, getString(R.string.restore_confirmation)) {
-            ensureBackgroundThread {
+            runConversationActionAndFinish {
                 restoreAllMessagesFromRecycleBinForConversation(threadId)
-                runOnUiThread {
-                    refreshConversations()
-                    finish()
-                }
             }
         }
     }
 
     private fun archiveConversation() {
-        ensureBackgroundThread {
+        runConversationActionAndFinish {
             updateConversationArchivedStatus(threadId, true)
-            runOnUiThread {
-                refreshConversations()
-                finish()
-            }
         }
     }
 
     private fun unarchiveConversation() {
-        ensureBackgroundThread {
+        runConversationActionAndFinish {
             updateConversationArchivedStatus(threadId, false)
-            runOnUiThread {
-                refreshConversations()
-                finish()
-            }
+        }
+    }
+
+    private fun runConversationActionAndFinish(action: () -> Unit) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { action() }
+            refreshConversations()
+            finish()
         }
     }
 
@@ -1290,13 +1286,13 @@ class ThreadActivity : SimpleActivity() {
     }
 
     private fun markAsUnread() {
-        ensureBackgroundThread {
-            conversationsDB.markUnread(threadId)
-            markThreadMessagesUnread(threadId)
-            runOnUiThread {
-                finish()
-                bus?.post(Events.RefreshConversations())
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                conversationsDB.markUnread(threadId)
+                markThreadMessagesUnread(threadId)
             }
+            finish()
+            bus?.post(Events.RefreshConversations())
         }
     }
 
@@ -1313,11 +1309,12 @@ class ThreadActivity : SimpleActivity() {
 
     private fun renameConversation() {
         RenameConversationDialog(this, conversation!!) { title ->
-            ensureBackgroundThread {
-                conversation = renameConversation(conversation!!, newTitle = title)
-                runOnUiThread {
-                    setupThreadTitle()
+            lifecycleScope.launch {
+                val current = conversation ?: return@launch
+                conversation = withContext(Dispatchers.IO) {
+                    renameConversation(current, newTitle = title)
                 }
+                setupThreadTitle()
             }
         }
     }
@@ -1542,25 +1539,30 @@ class ThreadActivity : SimpleActivity() {
             resultData.data!!, FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE_URI_PERMISSION
         )
         val destinationUri = resultData.data ?: return
-        ensureBackgroundThread {
+        lifecycleScope.launch {
             try {
-                if (DocumentsContract.isTreeUri(destinationUri)) {
-                    val outputDir = DocumentFile.fromTreeUri(this, destinationUri)
-                        ?: return@ensureBackgroundThread
-                    pendingAttachmentsToSave?.forEach { attachment ->
-                        val documentFile = outputDir.createFile(
-                            attachment.mimetype,
-                            attachment.filename.takeIf { it.isNotBlank() }
-                                ?: attachment.uriString.getFilenameFromPath()
-                        ) ?: return@forEach
-                        copyToUri(src = attachment.getUri(), dst = documentFile.uri)
+                val saved = withContext(Dispatchers.IO) {
+                    if (DocumentsContract.isTreeUri(destinationUri)) {
+                        val outputDir = DocumentFile.fromTreeUri(this@ThreadActivity, destinationUri)
+                            ?: return@withContext false
+                        pendingAttachmentsToSave?.forEach { attachment ->
+                            val documentFile = outputDir.createFile(
+                                attachment.mimetype,
+                                attachment.filename.takeIf { it.isNotBlank() }
+                                    ?: attachment.uriString.getFilenameFromPath()
+                            ) ?: return@forEach
+                            copyToUri(src = attachment.getUri(), dst = documentFile.uri)
+                        }
+                    } else {
+                        copyToUri(pendingAttachmentsToSave!!.first().getUri(), destinationUri)
                     }
-                } else {
-                    copyToUri(pendingAttachmentsToSave!!.first().getUri(), resultData.data!!)
+                    true
                 }
-
-                toast(org.fossify.commons.R.string.file_saved)
+                if (saved) {
+                    toast(org.fossify.commons.R.string.file_saved)
+                }
             } catch (e: Exception) {
+                Log.e("ThreadActivity", "Failed to save attachments to $destinationUri", e)
                 showErrorToast(e)
             } finally {
                 pendingAttachmentsToSave = null
@@ -1680,12 +1682,14 @@ class ThreadActivity : SimpleActivity() {
         try {
             refreshedSinceSent = false
             sendMessageCompat(text, addresses, subscriptionId, attachments, messageToResend)
-            ensureBackgroundThread {
-                val existingMessages = messages.toSortedMessages()
-                val messages = getMessages(threadId, limit = maxOf(1, attachments.size))
-                    .filterNotInByKey(existingMessages) { it.getStableId() }
-                for (message in messages) {
-                    insertOrUpdateMessage(message)
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    val existingMessages = messages.toSortedMessages()
+                    val newMessages = getMessages(threadId, limit = maxOf(1, attachments.size))
+                        .filterNotInByKey(existingMessages) { it.getStableId() }
+                    for (message in newMessages) {
+                        insertOrUpdateMessage(message)
+                    }
                 }
             }
             clearCurrentMessage()
@@ -1969,10 +1973,12 @@ class ThreadActivity : SimpleActivity() {
         messages.firstOrNull { it.id == messageId && it.isScheduled }?.attachment?.attachments?.forEach {
             AudioPlayerManager.release(it.getUri())
         }
-        ensureBackgroundThread {
-            deleteScheduledMessage(messageId)
-            cancelScheduleSendPendingIntent(messageId)
-            refreshMessages()
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                deleteScheduledMessage(messageId)
+                cancelScheduleSendPendingIntent(messageId)
+                refreshMessages()
+            }
         }
     }
 
