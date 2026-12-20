@@ -195,8 +195,10 @@ class LocalResidualClassifier private constructor(private val context: Context) 
     }
 
     private val lock = Any()
+    @Volatile
     private var loaded = false
-    private var weightsMap = HashMap<Int, FloatArray>()
+    @Volatile
+    private var weightsMap: Map<Int, FloatArray> = emptyMap()
 
     private fun weightsFile(): File = File(context.filesDir, WEIGHTS_FILE)
 
@@ -260,7 +262,7 @@ class LocalResidualClassifier private constructor(private val context: Context) 
                     Log.e("LocalResidualClassifier", "Failed to load residual weights", e)
                 }
             }
-            weightsMap = loadedMap
+            weightsMap = loadedMap.toMap()
             loaded = true
         }
     }
@@ -312,11 +314,8 @@ class LocalResidualClassifier private constructor(private val context: Context) 
 
     fun applyIfTrained(body: String, baseProbs: FloatArray): FloatArray {
         ensureLoaded()
-        val mapSnapshot: Map<Int, FloatArray>
-        synchronized(lock) {
-            if (weightsMap.isEmpty()) return baseProbs
-            mapSnapshot = weightsMap
-        }
+        val mapSnapshot = weightsMap
+        if (mapSnapshot.isEmpty()) return baseProbs
         val features = extractFeatures(body)
         if (features.indices.isEmpty()) return baseProbs
 
@@ -620,7 +619,7 @@ class LocalResidualClassifier private constructor(private val context: Context) 
 
         val storageBytes = synchronized(lock) {
             val bytes = persistLocked(finalMap)
-            weightsMap = finalMap
+            weightsMap = finalMap.toMap()
             loaded = true
             bytes
         }
@@ -668,7 +667,7 @@ class LocalResidualClassifier private constructor(private val context: Context) 
                 if (!bakDeleted) {
                     Log.w("LocalResidualClassifier", "Failed to delete backup weights file: ${bak.path}")
                 }
-                weightsMap.clear()
+                weightsMap = emptyMap()
                 loaded = true
                 fileDeleted && bakDeleted
             }
@@ -680,7 +679,7 @@ class LocalResidualClassifier private constructor(private val context: Context) 
 
     internal fun resetForTest() {
         synchronized(lock) {
-            weightsMap.clear()
+            weightsMap = emptyMap()
             loaded = false
         }
         synchronized(Companion) {

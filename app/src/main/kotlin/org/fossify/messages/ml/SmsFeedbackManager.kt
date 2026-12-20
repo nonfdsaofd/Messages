@@ -46,9 +46,17 @@ class SmsFeedbackManager private constructor(private val context: Context) {
             Normalizer.normalize(text.trim().replace(Regex("\\s+"), " "), Normalizer.Form.NFC)
     }
 
+    data class FeedbackRequest(
+        val sender: String,
+        val body: String,
+        val label: Int,
+        val modelPred: String
+    )
+
     private val lock = Any()
     // Single source of truth for all feedback entries and label overrides.
     private val entriesMap = LinkedHashMap<String, SmsFeedbackEntry>()
+    @Volatile
     private var loaded = false
 
     private fun feedbackFile(): File = File(context.filesDir, FEEDBACK_FILE)
@@ -119,19 +127,23 @@ class SmsFeedbackManager private constructor(private val context: Context) {
         synchronized(lock) {
             if (loaded) return
             val file = feedbackFile()
+            val loadedEntries = LinkedHashMap<String, SmsFeedbackEntry>()
             if (file.exists() || File("${file.path}.bak").exists()) {
                 try {
                     AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).useLines { lines ->
                         lines.forEach { line ->
                             val parsed = parseLine(line) ?: return@forEach
-                            entriesMap.remove(parsed.key)
-                            entriesMap[parsed.key] = parsed
+                            loadedEntries.remove(parsed.key)
+                            loadedEntries[parsed.key] = parsed
                         }
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Unable to load SMS feedback", e)
+                    throw e
                 }
             }
+            entriesMap.clear()
+            entriesMap.putAll(loadedEntries)
             loaded = true
         }
     }
@@ -184,6 +196,47 @@ class SmsFeedbackManager private constructor(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Unable to persist SMS feedback", e)
             false
+        }
+    }
+
+    /**
+     * Persists a batch of human feedback labels in a single atomic rewrite and fsync.
+     * Returns (savedCount, failedCount).
+     */
+    fun recordFeedbackBatch(requests: List<FeedbackRequest>): Pair<Int, Int> {
+        if (requests.isEmpty()) return 0 to 0
+        val now = System.currentTimeMillis()
+        val validEntries = ArrayList<SmsFeedbackEntry>(requests.size)
+        var invalidCount = 0
+        requests.forEach { req ->
+            if (req.body.isBlank() || req.label !in 0..2) {
+                invalidCount++
+                return@forEach
+            }
+            val key = normalize(req.body)
+            validEntries.add(
+                SmsFeedbackEntry(
+                    key = key,
+                    text = req.body.trim(),
+                    label = req.label,
+                    sender = req.sender,
+                    modelPred = req.modelPred,
+                    timestamp = now
+                )
+            )
+        }
+        if (validEntries.isEmpty()) return 0 to invalidCount
+        return try {
+            mutateAndPersist { updated ->
+                validEntries.forEach { entry ->
+                    updated.remove(entry.key)
+                    updated[entry.key] = entry
+                }
+                true to (validEntries.size to invalidCount)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to batch persist SMS feedback", e)
+            0 to requests.size
         }
     }
 

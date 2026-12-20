@@ -18,6 +18,9 @@ import org.fossify.messages.helpers.THREAD_ID
 import org.fossify.messages.helpers.refreshConversations
 import org.fossify.messages.helpers.refreshMessages
 import org.fossify.messages.messaging.sendMessageCompat
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.minutes
 
 class ScheduledMessageReceiver : BroadcastReceiver() {
@@ -60,11 +63,24 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
         val attachments = message.attachment?.attachments ?: emptyList()
 
         try {
+            val latch = CountDownLatch(1)
+            val dispatchError = AtomicReference<Throwable?>(null)
             Handler(Looper.getMainLooper()).post {
-                context.sendMessageCompat(message.body, addresses, message.subscriptionId, attachments)
+                try {
+                    context.sendMessageCompat(message.body, addresses, message.subscriptionId, attachments)
+                } catch (t: Throwable) {
+                    dispatchError.set(t)
+                } finally {
+                    latch.countDown()
+                }
             }
 
-            // delete temporary conversation and message as it's already persisted to the telephony db now
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw IllegalStateException("Timed out waiting for scheduled message send dispatch messageId=$messageId")
+            }
+            dispatchError.get()?.let { throw it }
+
+            // delete temporary conversation and message only after send dispatch completed without error
             context.deleteScheduledMessage(messageId)
             context.conversationsDB.deleteThreadId(messageId)
             refreshMessages()
