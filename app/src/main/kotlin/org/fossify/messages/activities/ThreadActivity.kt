@@ -101,7 +101,6 @@ import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.PERMISSION_READ_PHONE_STATE
 import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.commons.helpers.VcfExporter
-import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isSPlus
 import org.fossify.commons.models.PhoneNumber
 import org.fossify.commons.models.RadioItem
@@ -490,91 +489,99 @@ class ThreadActivity : SimpleActivity() {
             return
         }
         val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
-        ensureBackgroundThread {
-            privateContacts = MyContactsContentProvider.getSimpleContacts(this, privateCursor)
+        lifecycleScope.launch {
+            val status = withContext(Dispatchers.IO) {
+                privateContacts = MyContactsContentProvider.getSimpleContacts(this@ThreadActivity, privateCursor)
 
-            val cachedMessagesCode = messages.hashCode()
-            if (!isRecycleBin) {
-                messages = getMessages(threadId)
-                if (config.useRecycleBin) {
-                    val recycledMessages = messagesDB.getThreadMessagesFromRecycleBin(threadId)
-                    messages = messages.filterNotInByKey(recycledMessages) { it.getStableId() }
+                val cachedMessagesCode = messages.hashCode()
+                if (!isRecycleBin) {
+                    messages = getMessages(threadId)
+                    if (config.useRecycleBin) {
+                        val recycledMessages = messagesDB.getThreadMessagesFromRecycleBin(threadId)
+                        messages = messages.filterNotInByKey(recycledMessages) { it.getStableId() }
+                    }
+                    messages = messages.toSortedMessages()
                 }
-                messages = messages.toSortedMessages()
-            }
 
-            val providerParticipantsChanged = reconcileProviderParticipants()
-            val hasParticipantWithoutName = participants.any { contact ->
-                contact.phoneNumbers.map { it.normalizedNumber }.contains(contact.name)
-            }
-
-            try {
-                if (canReuseLoadedThread(providerParticipantsChanged, cachedMessagesCode, hasParticipantWithoutName)) {
-                    setupAdapter()
-                    runOnUiThread { callback() }
-                    return@ensureBackgroundThread
+                val providerParticipantsChanged = reconcileProviderParticipants()
+                val hasParticipantWithoutName = participants.any { contact ->
+                    contact.phoneNumbers.map { it.normalizedNumber }.contains(contact.name)
                 }
-            } catch (e: Exception) {
-                Log.w("ThreadActivity", "Failed to check whether loaded thread can be reused", e)
-            }
 
-            setupParticipants()
+                try {
+                    if (canReuseLoadedThread(providerParticipantsChanged, cachedMessagesCode, hasParticipantWithoutName)) {
+                        setupAdapter()
+                        return@withContext "REUSE"
+                    }
+                } catch (e: Exception) {
+                    Log.w("ThreadActivity", "Failed to check whether loaded thread can be reused", e)
+                }
 
-            // check if no participant came from a privately stored contact in Simple Contacts
-            if (privateContacts.isNotEmpty()) {
-                val senderNumbersToReplace = HashMap<String, String>()
-                participants.filter { it.doesHavePhoneNumber(it.name) }.forEach { participant ->
-                    privateContacts.firstOrNull { it.doesHavePhoneNumber(participant.phoneNumbers.first().normalizedNumber) }
-                        ?.apply {
-                            senderNumbersToReplace[participant.phoneNumbers.first().normalizedNumber] =
-                                name
-                            participant.name = name
-                            participant.photoUri = photoUri
+                setupParticipants()
+
+                // check if no participant came from a privately stored contact in Simple Contacts
+                if (privateContacts.isNotEmpty()) {
+                    val senderNumbersToReplace = HashMap<String, String>()
+                    participants.filter { it.doesHavePhoneNumber(it.name) }.forEach { participant ->
+                        privateContacts.firstOrNull { it.doesHavePhoneNumber(participant.phoneNumbers.first().normalizedNumber) }
+                            ?.apply {
+                                senderNumbersToReplace[participant.phoneNumbers.first().normalizedNumber] =
+                                    name
+                                participant.name = name
+                                participant.photoUri = photoUri
+                            }
+                    }
+
+                    messages.forEach { message ->
+                        if (senderNumbersToReplace.keys.contains(message.senderName)) {
+                            message.senderName = senderNumbersToReplace[message.senderName]!!
                         }
-                }
-
-                messages.forEach { message ->
-                    if (senderNumbersToReplace.keys.contains(message.senderName)) {
-                        message.senderName = senderNumbersToReplace[message.senderName]!!
                     }
                 }
+
+                if (participants.isEmpty()) {
+                    val name = intent.getStringExtra(THREAD_TITLE) ?: ""
+                    val numbers = getPhoneNumbersFromIntent()
+                    if (numbers.isEmpty()) {
+                        return@withContext "EMPTY_NUMBERS"
+                    }
+
+                    numbers.forEach { number ->
+                        val phoneNumber = PhoneNumber(number, 0, "", number)
+                        val contact = SimpleContact(
+                            rawId = number.hashCode(),
+                            contactId = number.hashCode(),
+                            name = if (numbers.size == 1) name.ifBlank { number } else number,
+                            photoUri = "",
+                            phoneNumbers = arrayListOf(phoneNumber),
+                            birthdays = ArrayList(),
+                            anniversaries = ArrayList()
+                        )
+                        participants.add(contact)
+                    }
+                }
+
+                if (!isRecycleBin) {
+                    messages.chunked(30).forEach { currentMessages ->
+                        messagesDB.insertMessages(*currentMessages.toTypedArray())
+                    }
+                }
+
+                setupAdapter()
+                "LOADED"
             }
 
-            if (participants.isEmpty()) {
-                val name = intent.getStringExtra(THREAD_TITLE) ?: ""
-                val numbers = getPhoneNumbersFromIntent()
-                if (numbers.isEmpty()) {
+            when (status) {
+                "REUSE" -> callback()
+                "EMPTY_NUMBERS" -> {
                     toast(org.fossify.commons.R.string.unknown_error_occurred)
                     finish()
-                    return@ensureBackgroundThread
                 }
-
-                numbers.forEach { number ->
-                    val phoneNumber = PhoneNumber(number, 0, "", number)
-                    val contact = SimpleContact(
-                        rawId = number.hashCode(),
-                        contactId = number.hashCode(),
-                        name = if (numbers.size == 1) name.ifBlank { number } else number,
-                        photoUri = "",
-                        phoneNumbers = arrayListOf(phoneNumber),
-                        birthdays = ArrayList(),
-                        anniversaries = ArrayList()
-                    )
-                    participants.add(contact)
+                else -> {
+                    setupThreadTitle()
+                    setupSIMSelector()
+                    callback()
                 }
-            }
-
-            if (!isRecycleBin) {
-                messages.chunked(30).forEach { currentMessages ->
-                    messagesDB.insertMessages(*currentMessages.toTypedArray())
-                }
-            }
-
-            setupAdapter()
-            runOnUiThread {
-                setupThreadTitle()
-                setupSIMSelector()
-                callback()
             }
         }
     }
@@ -1450,14 +1457,18 @@ class ThreadActivity : SimpleActivity() {
     }
 
     private fun addContactAttachment(contactUri: Uri) {
-        ensureBackgroundThread {
-            val contact = ContactsHelper(this).getContactFromUri(contactUri)
+        lifecycleScope.launch {
+            val contact = withContext(Dispatchers.IO) {
+                ContactsHelper(this@ThreadActivity).getContactFromUri(contactUri)
+            }
             if (contact != null) {
-                val outputFile = File(getAttachmentsDir(), "${contact.contactId}.vcf")
-                val outputStream = outputFile.outputStream()
+                val (outputFile, outputStream) = withContext(Dispatchers.IO) {
+                    val file = File(getAttachmentsDir(), "${contact.contactId}.vcf")
+                    file to file.outputStream()
+                }
 
                 VcfExporter().exportContacts(
-                    activity = this,
+                    activity = this@ThreadActivity,
                     outputStream = outputStream,
                     contacts = arrayListOf(contact),
                     showExportingToast = false,
@@ -1640,38 +1651,38 @@ class ThreadActivity : SimpleActivity() {
         }
 
         refreshedSinceSent = false
-        try {
-            ensureBackgroundThread {
-                val messageId = scheduledMessage?.id ?: generateRandomId()
-                val message = buildScheduledMessage(text, subscriptionId, messageId)
-                if (messages.isEmpty()) {
-                    // create a temporary thread until a real message is sent
-                    threadId = message.threadId
-                    createTemporaryThread(message, message.threadId, conversation)
-                }
-                val conversation = conversationsDB.getConversationWithThreadId(threadId)
-                if (conversation != null) {
-                    val nowSeconds = (System.currentTimeMillis() / 1000).toInt()
-                    conversationsDB.insertOrUpdate(
-                        conversation.copy(
-                            date = nowSeconds,
-                            snippet = message.body
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val messageId = scheduledMessage?.id ?: generateRandomId()
+                    val message = buildScheduledMessage(text, subscriptionId, messageId)
+                    if (messages.isEmpty()) {
+                        // create a temporary thread until a real message is sent
+                        threadId = message.threadId
+                        createTemporaryThread(message, message.threadId, conversation)
+                    }
+                    val currentConversation = conversationsDB.getConversationWithThreadId(threadId)
+                    if (currentConversation != null) {
+                        val nowSeconds = (System.currentTimeMillis() / 1000).toInt()
+                        conversationsDB.insertOrUpdate(
+                            currentConversation.copy(
+                                date = nowSeconds,
+                                snippet = message.body
+                            )
                         )
-                    )
+                    }
+                    scheduleMessage(message)
+                    insertOrUpdateMessage(message)
                 }
-                scheduleMessage(message)
-                insertOrUpdateMessage(message)
-
-                runOnUiThread {
-                    clearCurrentMessage()
-                    hideScheduleSendUi()
-                    scheduledMessage = null
-                }
+                clearCurrentMessage()
+                hideScheduleSendUi()
+                scheduledMessage = null
+            } catch (e: Exception) {
+                Log.e("ThreadActivity", "Failed to schedule message", e)
+                showErrorToast(
+                    e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred)
+                )
             }
-        } catch (e: Exception) {
-            showErrorToast(
-                e.localizedMessage ?: getString(org.fossify.commons.R.string.unknown_error_occurred)
-            )
         }
     }
 
