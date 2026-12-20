@@ -438,8 +438,8 @@ class ThreadActivity : SimpleActivity() {
 
     private fun setupCachedMessages(callback: () -> Unit) {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                messages = try {
+            val cachedMessages = withContext(Dispatchers.IO) {
+                val loaded = try {
                     if (isRecycleBin) {
                         messagesDB.getThreadMessagesFromRecycleBin(threadId)
                     } else {
@@ -451,16 +451,22 @@ class ThreadActivity : SimpleActivity() {
                     }
                 } catch (e: Exception) {
                     Log.e("ThreadActivity", "Failed to load cached messages for thread $threadId", e)
-                    emptyList()
+                    null
                 }
-                clearExpiredScheduledMessages(threadId, messages)
-                messages = messages
+                if (loaded == null) {
+                    return@withContext null
+                }
+                // Only clean expired scheduled messages when the DB read actually succeeded.
+                clearExpiredScheduledMessages(threadId, loaded)
+                loaded
                     .filterNot { it.isScheduled && it.millis() < System.currentTimeMillis() }
                     .toSortedMessages()
-                if (messages.size > MESSAGES_LIMIT) {
-                    messages = messages.takeLast(MESSAGES_LIMIT)
-                }
-
+                    .let { if (it.size > MESSAGES_LIMIT) it.takeLast(MESSAGES_LIMIT) else it }
+            }
+            if (cachedMessages != null) {
+                messages = cachedMessages
+            }
+            withContext(Dispatchers.IO) {
                 setupParticipants()
                 setupAdapter()
             }
@@ -490,17 +496,20 @@ class ThreadActivity : SimpleActivity() {
         }
         val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
         lifecycleScope.launch {
-            val status = withContext(Dispatchers.IO) {
-                privateContacts = MyContactsContentProvider.getSimpleContacts(this@ThreadActivity, privateCursor)
+            val cachedMessagesSnapshot = messages
+            val cachedMessagesCode = cachedMessagesSnapshot.hashCode()
+            val (status, loadedPrivateContacts, loadedMessages) = withContext(Dispatchers.IO) {
+                val localPrivateContacts = MyContactsContentProvider.getSimpleContacts(this@ThreadActivity, privateCursor)
 
-                val cachedMessagesCode = messages.hashCode()
-                if (!isRecycleBin) {
-                    messages = getMessages(threadId)
+                val localMessages = if (!isRecycleBin) {
+                    var fetched = getMessages(threadId)
                     if (config.useRecycleBin) {
                         val recycledMessages = messagesDB.getThreadMessagesFromRecycleBin(threadId)
-                        messages = messages.filterNotInByKey(recycledMessages) { it.getStableId() }
+                        fetched = fetched.filterNotInByKey(recycledMessages) { it.getStableId() }
                     }
-                    messages = messages.toSortedMessages()
+                    fetched.toSortedMessages()
+                } else {
+                    cachedMessagesSnapshot
                 }
 
                 val providerParticipantsChanged = reconcileProviderParticipants()
@@ -509,9 +518,8 @@ class ThreadActivity : SimpleActivity() {
                 }
 
                 try {
-                    if (canReuseLoadedThread(providerParticipantsChanged, cachedMessagesCode, hasParticipantWithoutName)) {
-                        setupAdapter()
-                        return@withContext "REUSE"
+                    if (!providerParticipantsChanged && participants.isNotEmpty() && !hasParticipantWithoutName && localMessages.hashCode() == cachedMessagesCode) {
+                        return@withContext Triple("REUSE", localPrivateContacts, localMessages)
                     }
                 } catch (e: Exception) {
                     Log.w("ThreadActivity", "Failed to check whether loaded thread can be reused", e)
@@ -520,10 +528,10 @@ class ThreadActivity : SimpleActivity() {
                 setupParticipants()
 
                 // check if no participant came from a privately stored contact in Simple Contacts
-                if (privateContacts.isNotEmpty()) {
+                if (localPrivateContacts.isNotEmpty()) {
                     val senderNumbersToReplace = HashMap<String, String>()
                     participants.filter { it.doesHavePhoneNumber(it.name) }.forEach { participant ->
-                        privateContacts.firstOrNull { it.doesHavePhoneNumber(participant.phoneNumbers.first().normalizedNumber) }
+                        localPrivateContacts.firstOrNull { it.doesHavePhoneNumber(participant.phoneNumbers.first().normalizedNumber) }
                             ?.apply {
                                 senderNumbersToReplace[participant.phoneNumbers.first().normalizedNumber] =
                                     name
@@ -532,7 +540,7 @@ class ThreadActivity : SimpleActivity() {
                             }
                     }
 
-                    messages.forEach { message ->
+                    localMessages.forEach { message ->
                         if (senderNumbersToReplace.keys.contains(message.senderName)) {
                             message.senderName = senderNumbersToReplace[message.senderName]!!
                         }
@@ -543,7 +551,7 @@ class ThreadActivity : SimpleActivity() {
                     val name = intent.getStringExtra(THREAD_TITLE) ?: ""
                     val numbers = getPhoneNumbersFromIntent()
                     if (numbers.isEmpty()) {
-                        return@withContext "EMPTY_NUMBERS"
+                        return@withContext Triple("EMPTY_NUMBERS", localPrivateContacts, localMessages)
                     }
 
                     numbers.forEach { number ->
@@ -562,13 +570,22 @@ class ThreadActivity : SimpleActivity() {
                 }
 
                 if (!isRecycleBin) {
-                    messages.chunked(30).forEach { currentMessages ->
+                    localMessages.chunked(30).forEach { currentMessages ->
                         messagesDB.insertMessages(*currentMessages.toTypedArray())
                     }
                 }
 
-                setupAdapter()
-                "LOADED"
+                Triple("LOADED", localPrivateContacts, localMessages)
+            }
+
+            privateContacts = loadedPrivateContacts
+            if (!isRecycleBin) {
+                messages = loadedMessages
+            }
+            if (status != "EMPTY_NUMBERS") {
+                withContext(Dispatchers.IO) {
+                    setupAdapter()
+                }
             }
 
             when (status) {

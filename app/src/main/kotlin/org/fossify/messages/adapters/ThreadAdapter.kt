@@ -736,16 +736,16 @@ class ThreadAdapter(
         val feedback = SmsFeedbackManager.getInstance(activity)
         activity.lifecycleScope.launch {
             val (savedSamples, failedSamples, otpCode) = withContext(Dispatchers.IO) {
-                var saved = 0
-                var failed = 0
-                messagesWithText.forEach { msg ->
+                val requests = messagesWithText.map { msg ->
                     val prediction = SmsFeedbackManager.labelToName(classifier.classify(msg.body).category.id)
-                    if (feedback.recordFeedback(msg.senderPhoneNumber, msg.body, label, prediction)) {
-                        saved++
-                    } else {
-                        failed++
-                    }
+                    SmsFeedbackManager.FeedbackRequest(
+                        sender = msg.senderPhoneNumber,
+                        body = msg.body,
+                        label = label,
+                        modelPred = prediction
+                    )
                 }
+                val (saved, failed) = feedback.recordFeedbackBatch(requests)
                 // Manual classification is training feedback only. Conversation archiving is a
                 // separate user action, so labeling one message must not move the entire thread.
                 val code = if (label == 2) {

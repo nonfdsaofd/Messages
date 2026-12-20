@@ -857,12 +857,10 @@ fun Context.insertNewSMS(
         put(Sms.SUBSCRIPTION_ID, subscriptionId)
     }
 
-    return try {
-        val newUri = contentResolver.insert(uri, contentValues)
-        newUri?.lastPathSegment?.toLong() ?: 0L
-    } catch (_: Exception) {
-        0L
-    }
+    val newUri = contentResolver.insert(uri, contentValues)
+        ?: throw IllegalStateException("Failed to insert SMS into content provider")
+    return newUri.lastPathSegment?.toLongOrNull()
+        ?: throw IllegalStateException("Invalid SMS message ID from URI: $newUri")
 }
 
 fun Context.removeAllArchivedConversations(callback: (() -> Unit)? = null) {
@@ -1059,20 +1057,12 @@ fun Context.markThreadMessagesUnread(threadId: Long) {
 
 @SuppressLint("NewApi")
 fun Context.getThreadId(address: String): Long {
-    return try {
-        Threads.getOrCreateThreadId(this, address)
-    } catch (_: Exception) {
-        0L
-    }
+    return Threads.getOrCreateThreadId(this, address)
 }
 
 @SuppressLint("NewApi")
 fun Context.getThreadId(addresses: Set<String>): Long {
-    return try {
-        Threads.getOrCreateThreadId(this, addresses)
-    } catch (_: Exception) {
-        0L
-    }
+    return Threads.getOrCreateThreadId(this, addresses)
 }
 
 fun Context.showReceivedMessageNotification(
