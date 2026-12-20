@@ -6,6 +6,10 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getTempFile
@@ -157,8 +161,10 @@ class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListe
     }
 
     private fun importBlockedKeywords(path: String) {
-        ensureBackgroundThread {
-            val result = BlockedKeywordsImporter(this).importBlockedKeywords(path)
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                BlockedKeywordsImporter(this@ManageBlockedKeywordsActivity).importBlockedKeywords(path)
+            }
             toast(
                 when (result) {
                     BlockedKeywordsImporter.ImportResult.IMPORT_OK -> org.fossify.commons.R.string.importing_successful
@@ -213,23 +219,23 @@ class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListe
     }
 
     private fun updateBlockedKeywords() {
-        ensureBackgroundThread {
-            val blockedKeywords = config.blockedKeywords.sorted().toArrayList()
-            runOnUiThread {
-                ManageBlockedKeywordsAdapter(
-                    activity = this,
-                    blockedKeywords = blockedKeywords,
-                    listener = this,
-                    recyclerView = binding.manageBlockedKeywordsList
-                ) {
-                    addOrEditBlockedKeyword(it as String)
-                }.apply {
-                    binding.manageBlockedKeywordsList.adapter = this
-                }
-
-                binding.manageBlockedKeywordsPlaceholder.beVisibleIf(blockedKeywords.isEmpty())
-                binding.manageBlockedKeywordsPlaceholder2.beVisibleIf(blockedKeywords.isEmpty())
+        lifecycleScope.launch {
+            val blockedKeywords = withContext(Dispatchers.IO) {
+                config.blockedKeywords.sorted().toArrayList()
             }
+            ManageBlockedKeywordsAdapter(
+                activity = this@ManageBlockedKeywordsActivity,
+                blockedKeywords = blockedKeywords,
+                listener = this@ManageBlockedKeywordsActivity,
+                recyclerView = binding.manageBlockedKeywordsList
+            ) {
+                addOrEditBlockedKeyword(it as String)
+            }.apply {
+                binding.manageBlockedKeywordsList.adapter = this
+            }
+
+            binding.manageBlockedKeywordsPlaceholder.beVisibleIf(blockedKeywords.isEmpty())
+            binding.manageBlockedKeywordsPlaceholder2.beVisibleIf(blockedKeywords.isEmpty())
         }
     }
 
