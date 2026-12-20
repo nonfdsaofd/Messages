@@ -93,7 +93,7 @@ class LocalResidualClassifier private constructor(private val context: Context) 
         const val MAX_ALLOWED_F1_DROP = 0.003f
 
         private const val EPS = 1e-7f
-        private const val WEIGHTS_FILE = "local_residual_weights.bin"
+        internal const val WEIGHTS_FILE = "local_residual_weights.bin"
         private const val MAGIC = 0x534D5352 // "SMSR"
         private const val FORMAT_VERSION = 1
         private const val ZERO_THRESHOLD = 1e-7f
