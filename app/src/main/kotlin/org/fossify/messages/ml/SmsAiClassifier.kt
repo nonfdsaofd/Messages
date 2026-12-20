@@ -2,6 +2,7 @@ package org.fossify.messages.ml
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.util.Log
 import android.util.LruCache
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
@@ -28,6 +29,7 @@ data class SmsClassificationResult(
 class SmsAiClassifier private constructor(private val context: Context) {
 
     companion object {
+        private const val TAG = "SmsAiClassifier"
         private const val MODEL_FILE = "sms_classifier.tflite"
         private const val VOCAB_FILE = "vocab.txt"
         private const val MAX_LEN = 180
@@ -67,7 +69,12 @@ class SmsAiClassifier private constructor(private val context: Context) {
     private val probCache = LruCache<String, FloatArray>(512)
 
     fun warmup() {
-        runCatching { ensureInitialized() }
+        try {
+            ensureInitialized()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to warm up TFLite SMS classifier", e)
+            throw e
+        }
     }
 
     fun invalidateCache(body: String) {
@@ -162,25 +169,30 @@ class SmsAiClassifier private constructor(private val context: Context) {
         return null
     }
 
-    internal fun classifyBaseProbs(body: String): FloatArray {
-        if (body.isBlank()) return floatArrayOf(1f, 0f, 0f)
+    private fun runInference(body: String): FloatArray {
         val cached = probCache.get(body)
         if (cached != null) return cached.copyOf()
-        val probs = FloatArray(3)
-        runCatching {
-            ensureInitialized()
-            val inputBuf = encodeToBuffer(body)
-            val outputArr = Array(1) { FloatArray(3) }
-            synchronized(inferLock) {
-                interpreter?.run(inputBuf, outputArr)
-            }
-            System.arraycopy(outputArr[0], 0, probs, 0, 3)
-            probCache.put(body, probs.copyOf())
-        }.onFailure {
-            android.util.Log.e("SmsAiClassifier", "TFLite inference failed", it)
-            probs[0] = 1f
+
+        ensureInitialized()
+        val inputBuf = encodeToBuffer(body)
+        val outputArr = Array(1) { FloatArray(3) }
+        synchronized(inferLock) {
+            val activeInterpreter = checkNotNull(interpreter) { "TFLite interpreter is not initialized" }
+            activeInterpreter.run(inputBuf, outputArr)
         }
-        return probs
+        val result = outputArr[0].copyOf()
+        probCache.put(body, result.copyOf())
+        return result
+    }
+
+    internal fun classifyBaseProbs(body: String): FloatArray {
+        if (body.isBlank()) return floatArrayOf(1f, 0f, 0f)
+        return try {
+            runInference(body)
+        } catch (e: Exception) {
+            Log.e(TAG, "TFLite inference failed", e)
+            floatArrayOf(1f, 0f, 0f)
+        }
     }
 
     fun classify(body: String): SmsClassificationResult {
@@ -206,28 +218,15 @@ class SmsAiClassifier private constructor(private val context: Context) {
             )
         }
 
-        val cached = probCache.get(body)
-        val baseProbs = FloatArray(3)
         var tfliteFailed = false
         var tfliteError: String? = null
-        if (cached != null) {
-            System.arraycopy(cached, 0, baseProbs, 0, 3)
-        } else {
-            runCatching {
-                ensureInitialized()
-                val inputBuf = encodeToBuffer(body)
-                val outputArr = Array(1) { FloatArray(3) }
-                synchronized(inferLock) {
-                    interpreter?.run(inputBuf, outputArr)
-                }
-                System.arraycopy(outputArr[0], 0, baseProbs, 0, 3)
-                probCache.put(body, baseProbs.copyOf())
-            }.onFailure {
-                android.util.Log.e("SmsAiClassifier", "TFLite inference failed", it)
-                tfliteFailed = true
-                tfliteError = "${it.javaClass.simpleName}: ${it.message}"
-                baseProbs[0] = 1f
-            }
+        val baseProbs = try {
+            runInference(body)
+        } catch (e: Exception) {
+            Log.e(TAG, "TFLite inference failed", e)
+            tfliteFailed = true
+            tfliteError = "${e.javaClass.simpleName}: ${e.message}"
+            floatArrayOf(1f, 0f, 0f)
         }
 
         val probs = if (!tfliteFailed) {
