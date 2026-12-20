@@ -1,6 +1,7 @@
 package org.fossify.messages.helpers
 
 import android.net.Uri
+import android.util.Log
 import android.util.Xml
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -20,8 +21,11 @@ import org.fossify.messages.models.SmsBackup
 import org.xmlpull.v1.XmlPullParser
 import java.io.InputStream
 
-
 class MessagesImporter(private val activity: SimpleActivity) {
+
+    companion object {
+        private const val TAG = "MessagesImporter"
+    }
 
     private val messageWriter = MessagesWriter(activity)
     private val config = activity.config
@@ -35,22 +39,28 @@ class MessagesImporter(private val activity: SimpleActivity) {
                 isXmlMimeType(fileType) || (uri.path?.endsWith("txt") == true && isFileXml(uri))
             if (isXml) {
                 activity.toast(org.fossify.commons.R.string.importing)
-                getInputStreamFromUri(uri)!!.importXml()
+                val stream = checkNotNull(getInputStreamFromUri(uri)) {
+                    "Unable to open XML backup input stream: $uri"
+                }
+                stream.importXml()
             } else {
                 importJson(uri)
             }
-        } catch (e: Throwable) { // also catch OutOfMemoryError etc.
-            activity.showErrorToast(e.toString())
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to import messages from $uri", e)
+            activity.showErrorToast(e)
         }
     }
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private fun importJson(uri: Uri) {
         try {
-            val deserializedList =
-                activity.contentResolver.openInputStream(uri)!!.buffered().use { inputStream ->
-                    Json.decodeFromStream<List<MessagesBackup>>(inputStream)
-                }
+            val inputStream = checkNotNull(activity.contentResolver.openInputStream(uri)) {
+                "Unable to open JSON backup input stream: $uri"
+            }
+            val deserializedList = inputStream.buffered().use { stream ->
+                Json.decodeFromStream<List<MessagesBackup>>(stream)
+            }
 
             if (deserializedList.isEmpty()) {
                 activity.toast(org.fossify.commons.R.string.no_entries_for_importing)
@@ -71,11 +81,14 @@ class MessagesImporter(private val activity: SimpleActivity) {
             }
 
             ImportMessagesDialog(activity, messages)
-        } catch (_: SerializationException) {
+        } catch (e: SerializationException) {
+            Log.w(TAG, "Invalid JSON backup format: $uri", e)
             activity.toast(org.fossify.commons.R.string.invalid_file_format)
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Invalid JSON backup argument: $uri", e)
             activity.toast(org.fossify.commons.R.string.invalid_file_format)
         } catch (e: Exception) {
+            Log.e(TAG, "Unexpected error importing JSON backup: $uri", e)
             activity.showErrorToast(e)
         }
     }
@@ -93,6 +106,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
                             messagesImported++
                         }
                     } catch (e: Exception) {
+                        Log.e(TAG, "Failed to restore message of type ${message.backupType}", e)
                         activity.showErrorToast(e)
                         messagesFailed++
                     }
@@ -101,6 +115,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
                 messageWriter.fixConversationDates()
                 refreshConversations()
             } catch (e: Exception) {
+                Log.e(TAG, "Failed to complete message restore", e)
                 activity.showErrorToast(e)
             }
 
@@ -149,6 +164,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
                             xmlParser.skip()
                         }
                     } catch (e: Exception) {
+                        Log.e(TAG, "Failed to import XML SMS entry", e)
                         activity.showErrorToast(e)
                         messagesFailed++
                     }
@@ -163,7 +179,8 @@ class MessagesImporter(private val activity: SimpleActivity) {
                 messagesFailed > 0 -> activity.toast(org.fossify.commons.R.string.importing_failed)
                 else -> activity.toast(org.fossify.commons.R.string.importing_successful)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Invalid XML backup format", e)
             activity.toast(org.fossify.commons.R.string.invalid_file_format)
         }
     }
@@ -188,7 +205,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
 
     private fun XmlPullParser.skip() {
         if (eventType != XmlPullParser.START_TAG) {
-            throw IllegalStateException()
+            throw IllegalStateException("Expected START_TAG when skipping XML element, got $eventType")
         }
         var depth = 1
         while (depth != 0) {
@@ -202,7 +219,8 @@ class MessagesImporter(private val activity: SimpleActivity) {
     private fun getInputStreamFromUri(uri: Uri): InputStream? {
         return try {
             activity.contentResolver.openInputStream(uri)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to open input stream for $uri", e)
             null
         }
     }

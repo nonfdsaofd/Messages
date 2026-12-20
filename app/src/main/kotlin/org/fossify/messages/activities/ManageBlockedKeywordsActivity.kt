@@ -3,6 +3,7 @@ package org.fossify.messages.activities
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import org.fossify.commons.extensions.beVisibleIf
@@ -30,6 +31,10 @@ import java.io.FileOutputStream
 import java.io.OutputStream
 
 class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListener {
+
+    companion object {
+        private const val TAG = "BlockedKeywordsActivity"
+    }
 
     private val binding by viewBinding(ActivityManageBlockedKeywordsBinding::inflate)
 
@@ -91,6 +96,7 @@ class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListe
                     exportBlockedKeywordsTo(outputStream)
                 }
             } catch (e: Exception) {
+                Log.e(TAG, "Failed to open output stream for blocked keywords export", e)
                 showErrorToast(e)
             }
         }
@@ -102,6 +108,7 @@ class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListe
                     tryImportBlockedKeywordsFromFile(uri)
                 }
             } catch (e: Exception) {
+                Log.e(TAG, "Failed to import blocked keywords from $uri", e)
                 showErrorToast(e)
             }
         }
@@ -110,16 +117,18 @@ class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListe
         val mimeType = "text/plain"
         try {
             getContent.launch(mimeType)
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "No activity available for importing blocked keywords", e)
             toast(org.fossify.commons.R.string.system_service_disabled, Toast.LENGTH_LONG)
         } catch (e: Exception) {
+            Log.e(TAG, "Unexpected error launching blocked keywords import", e)
             showErrorToast(e)
         }
     }
 
     private fun tryImportBlockedKeywordsFromFile(uri: Uri) {
         when (uri.scheme) {
-            "file" -> importBlockedKeywords(uri.path!!)
+            "file" -> importBlockedKeywords(checkNotNull(uri.path) { "File URI missing path: $uri" })
             "content" -> {
                 val tempFile = getTempFile("blocked", "blocked_keywords.txt")
                 if (tempFile == null) {
@@ -128,11 +137,17 @@ class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListe
                 }
 
                 try {
-                    val inputStream = contentResolver.openInputStream(uri)
-                    val out = FileOutputStream(tempFile)
-                    inputStream!!.copyTo(out)
+                    val inputStream = checkNotNull(contentResolver.openInputStream(uri)) {
+                        "Unable to open input stream for $uri"
+                    }
+                    inputStream.use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
                     importBlockedKeywords(tempFile.absolutePath)
                 } catch (e: Exception) {
+                    Log.e(TAG, "Failed to copy blocked keywords content URI $uri", e)
                     showErrorToast(e)
                 }
             }
@@ -180,12 +195,14 @@ class ManageBlockedKeywordsActivity : SimpleActivity(), RefreshRecyclerViewListe
         ) { file ->
             try {
                 createDocument.launch(file.name)
-            } catch (_: ActivityNotFoundException) {
+            } catch (e: ActivityNotFoundException) {
+                Log.w(TAG, "No activity available for exporting blocked keywords", e)
                 toast(
                     org.fossify.commons.R.string.system_service_disabled,
                     Toast.LENGTH_LONG
                 )
             } catch (e: Exception) {
+                Log.e(TAG, "Unexpected error launching blocked keywords export", e)
                 showErrorToast(e)
             }
         }
