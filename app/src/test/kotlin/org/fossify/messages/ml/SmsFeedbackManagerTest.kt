@@ -104,4 +104,34 @@ class SmsFeedbackManagerTest {
         )
         assertEquals(-1, manager.exportToUri(failingUri))
     }
+
+    @Test
+    fun recordFeedbackBatch_persistsAllValidEntriesAndCountsInvalid() {
+        val requests = listOf(
+            SmsFeedbackManager.FeedbackRequest("10086", "第一条批量样本", 0, "spam"),
+            SmsFeedbackManager.FeedbackRequest("106901", "第二条批量样本", 1, "normal"),
+            SmsFeedbackManager.FeedbackRequest("10010", "   ", 1, "normal"),
+            SmsFeedbackManager.FeedbackRequest("10010", "无效标签样本", 9, "normal"),
+        )
+        val (saved, failed) = manager.recordFeedbackBatch(requests)
+        assertEquals(2, saved)
+        assertEquals(2, failed)
+        assertEquals(0, manager.getOverrideLabel("第一条批量样本"))
+        assertEquals(1, manager.getOverrideLabel("第二条批量样本"))
+        assertNull(manager.getOverrideLabel("无效标签样本"))
+    }
+
+    @Test(expected = IOException::class)
+    fun ensureLoaded_rethrowsIOExceptionWhenFileIsUnreadable() {
+        val feedbackDir = File(context.filesDir, "sms_feedback_dataset.jsonl")
+        feedbackDir.deleteRecursively()
+        assertTrue(feedbackDir.mkdirs())
+        try {
+            manager.resetForTest()
+            val fresh = SmsFeedbackManager.getInstance(context)
+            fresh.getOverrideLabel("任何内容")
+        } finally {
+            feedbackDir.deleteRecursively()
+        }
+    }
 }

@@ -64,35 +64,14 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
         val attachments = message.attachment?.attachments ?: emptyList()
 
         try {
-            val latch = CountDownLatch(1)
-            val dispatchState = AtomicInteger(STATE_PENDING)
-            val dispatchError = AtomicReference<Throwable?>(null)
-            val posted = Handler(Looper.getMainLooper()).post {
-                // Skip execution if the receiver already timed out before this runnable started.
-                if (!dispatchState.compareAndSet(STATE_PENDING, STATE_RUNNING)) {
-                    return@post
-                }
-                try {
+            val mainHandler = Handler(Looper.getMainLooper())
+            dispatchSynchronously(
+                post = { runnable -> mainHandler.post(runnable) },
+                action = {
                     context.sendMessageCompatOrThrow(message.body, addresses, message.subscriptionId, attachments)
-                } catch (t: Throwable) {
-                    dispatchError.set(t)
-                } finally {
-                    latch.countDown()
-                }
-            }
-            if (!posted) {
-                throw IllegalStateException("Failed to post scheduled message send dispatch messageId=$messageId")
-            }
-
-            if (!latch.await(30, TimeUnit.SECONDS)) {
-                if (dispatchState.compareAndSet(STATE_PENDING, STATE_TIMED_OUT)) {
-                    throw IllegalStateException("Timed out before scheduled message dispatch started messageId=$messageId")
-                }
-                if (!latch.await(15, TimeUnit.SECONDS)) {
-                    throw IllegalStateException("Timed out while scheduled message dispatch was running messageId=$messageId")
-                }
-            }
-            dispatchError.get()?.let { throw it }
+                },
+                messageId = messageId,
+            )
 
             // delete temporary conversation and message only after send dispatch completed without error
             context.deleteScheduledMessage(messageId)
@@ -111,5 +90,43 @@ class ScheduledMessageReceiver : BroadcastReceiver() {
         private const val STATE_PENDING = 0
         private const val STATE_RUNNING = 1
         private const val STATE_TIMED_OUT = 2
+
+        internal fun dispatchSynchronously(
+            post: (Runnable) -> Boolean,
+            action: () -> Unit,
+            messageId: Long,
+            timeoutMs: Long = 30_000L,
+            runningGraceTimeoutMs: Long = 15_000L,
+        ) {
+            val latch = CountDownLatch(1)
+            val dispatchState = AtomicInteger(STATE_PENDING)
+            val dispatchError = AtomicReference<Throwable?>(null)
+            val posted = post(Runnable {
+                // Skip execution if the receiver already timed out before this runnable started.
+                if (!dispatchState.compareAndSet(STATE_PENDING, STATE_RUNNING)) {
+                    return@Runnable
+                }
+                try {
+                    action()
+                } catch (t: Throwable) {
+                    dispatchError.set(t)
+                } finally {
+                    latch.countDown()
+                }
+            })
+            if (!posted) {
+                throw IllegalStateException("Failed to post scheduled message send dispatch messageId=$messageId")
+            }
+
+            if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+                if (dispatchState.compareAndSet(STATE_PENDING, STATE_TIMED_OUT)) {
+                    throw IllegalStateException("Timed out before scheduled message dispatch started messageId=$messageId")
+                }
+                if (!latch.await(runningGraceTimeoutMs, TimeUnit.MILLISECONDS)) {
+                    throw IllegalStateException("Timed out while scheduled message dispatch was running messageId=$messageId")
+                }
+            }
+            dispatchError.get()?.let { throw it }
+        }
     }
 }
